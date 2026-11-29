@@ -395,7 +395,7 @@ export const LOBE_SEGMENT_TOKENS = [
     "seg1", "seg2", "seg3", "seg4", "seg5", "seg6", "seg7", "seg8"
 ];
 // 위 토큰 목록에 없는 seg2A/seg2P처럼 뒤에 알파벳 접미사(a/p/s 등)가 붙는 간구역 표기까지 포괄하는 패턴
-export const LOBE_SEGMENT_TOKEN_PATTERN = /^(s(10|[1-9])[a-c]?|seg[1-8][a-z]*)$/;
+export const LOBE_SEGMENT_TOKEN_PATTERN = /^(s(10|[1-9])+[a-c]?|seg[1-8][a-z]*)$/;
 export const ARTERY_GROUP_KEYWORDS = ["pulmonary_artery", "artery", "arteries"];
 export const VEIN_GROUP_KEYWORDS = ["pulmonary_vein", "vein", "veins"];
 export const BRONCHUS_GROUP_KEYWORDS = ["bronchus", "airway", "airways"];
