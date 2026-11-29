@@ -283,8 +283,8 @@ export default class LungVesselROI {
                     polygonOffsetUnits: object.material.polygonOffsetUnits,
                 });
 
-                // desaturated 예외 확인 (항상 컬러 유지)
-                const isLabelMesh = objectName.includes("label");
+                // desaturated 예외 확인 (항상 컬러 유지) - label/line 계측 메시 포함
+                const isLabelMesh = objectName.includes("label") || objectName.includes("line");
                 // arteries가 포함된 메시(예: S5_acc_arteries)는 Target A 교차 여부와 무관하게 항상 컬러 유지
                 const isArteriesMesh = objectName.includes("arteries");
                 const isNonDesaturatedException =
@@ -332,8 +332,8 @@ export default class LungVesselROI {
                 if (object.isMesh && !isHccMaterialMesh(object) && !this.isTransformControlMesh(object)) {
                     const objectName = this.normalizeMeshName(object.name);
                     
-                    // desaturated 예외 메시는 항상 컬러 유지
-                    const isLabelMesh = objectName.includes("label");
+                    // desaturated 예외 메시는 항상 컬러 유지 - label/line 계측 메시 포함
+                    const isLabelMesh = objectName.includes("label") || objectName.includes("line");
                     const isNonDesaturatedException =
                         isGgoMeshName(object.name) ||
                         isLabelMesh ||
