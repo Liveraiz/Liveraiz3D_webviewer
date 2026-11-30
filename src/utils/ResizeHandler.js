@@ -14,6 +14,12 @@ export class ResizeHandler {
       this.labelRenderer = renderer.labelRenderer; // CSS2DRenderer 인스턴스 참조
       this.isMobile = isMobile;
       
+      // Resize throttling
+      this.resizeTimeout = null;
+      this.lastWidth = window.innerWidth;
+      this.lastHeight = window.innerHeight;
+      this.resizeDelay = 100; // ms
+      
       // 모바일인 경우 방향 변경 이벤트 리스너 추가
       if (this.isMobile) {
           this.setupOrientationListener();
@@ -22,54 +28,51 @@ export class ResizeHandler {
 
   /**
    * 방향 변경 이벤트 리스너 설정
-   * 모바일 기기의 가로/세로 전환 감지
+   * 모바일 기기의 가로/세로 전환 감지 (갤럭시 폴드 포함)
    */
   setupOrientationListener() {
       window.addEventListener('orientationchange', () => {
           // 방향 전환 애니메이션이 완료될 때까지 약간의 지연
           setTimeout(() => {
               this.handleResize(window.innerWidth, window.innerHeight);
-              this.adjustForOrientation();
           }, 100);
       });
   }
 
   /**
-   * 화면 방향에 따른 조정
-   * 가로/세로 모드에 따라 카메라 및 UI 조정
-   */
-  adjustForOrientation() {
-      const isLandscape = window.innerWidth > window.innerHeight;
-      
-      if (isLandscape) {
-          // 가로 모드일 때의 조정
-          this.camera.fov = 45; // 더 넓은 시야각
-          this.camera.position.z *= 0.8; // 카메라를 더 가깝게
-      } else {
-          // 세로 모드일 때의 조정
-          this.camera.fov = 60; // 더 좁은 시야각
-          this.camera.position.z *= 1.2; // 카메라를 더 멀게
-      }
-      
-      this.camera.updateProjectionMatrix();
-  }
-
-  /**
-   * 리사이즈 처리
+   * 리사이즈 처리 (Throttled)
    * 화면 크기 변경 시 카메라와 렌더러 크기 조정
+   * 갤럭시 폴드에서 여러 번 발생하는 resize 이벤트를 throttle
    * @param {number} width - 새로운 화면 너비
    * @param {number} height - 새로운 화면 높이
    */
   handleResize(width, height) {
-      const aspect = width / height;
-
-      // 모바일이고 가로 모드일 때 특별한 처리
-      if (this.isMobile && width > height) {
-          // 가로 모드에서의 특별한 조정이 필요한 경우
-          this.camera.updateAspect(width, height, true); // 가로 모드 플래그 전달
-      } else {
-          this.camera.updateAspect(width, height);
+      // 크기가 실제로 변경되지 않았으면 무시
+      if (width === this.lastWidth && height === this.lastHeight) {
+          return;
       }
+
+      // 기존 timeout 취소
+      if (this.resizeTimeout) {
+          clearTimeout(this.resizeTimeout);
+      }
+
+      // 새로운 timeout 설정 (최종 resize 이벤트만 처리)
+      this.resizeTimeout = setTimeout(() => {
+          this.lastWidth = width;
+          this.lastHeight = height;
+          this.applyResize(width, height);
+      }, this.resizeDelay);
+  }
+
+  /**
+   * 실제 리사이즈 적용
+   * @param {number} width - 화면 너비
+   * @param {number} height - 화면 높이
+   */
+  applyResize(width, height) {
+      // 카메라의 aspect ratio만 업데이트 (position 변경 없음)
+      this.camera.updateAspect(width, height);
 
       // WebGL 렌더러 크기 업데이트
       if (this.renderer) {
@@ -88,8 +91,9 @@ export class ResizeHandler {
    * 등록된 이벤트 리스너 제거
    */
   dispose() {
-      if (this.isMobile) {
-          window.removeEventListener('orientationchange', this.handleOrientationChange);
+      if (this.resizeTimeout) {
+          clearTimeout(this.resizeTimeout);
+          this.resizeTimeout = null;
       }
   }
 }

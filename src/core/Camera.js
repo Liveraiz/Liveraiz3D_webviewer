@@ -58,17 +58,19 @@ export default class Camera extends THREE.PerspectiveCamera {
 
     /**
      * 화면 비율 업데이트
-     * 화면 크기 변경 시 카메라 비율과 시야각 조정
+     * 화면 크기 변경 시 카메라 비율만 조정 (position 변경 없음)
      * @param {number} width - 화면 너비
      * @param {number} height - 화면 높이
      */
     updateAspect(width, height) {
-        this.aspect = width / height;
+        const newAspect = width / height;
         
-        if (this.isMobile) {
-            this.fov = Math.min(60, 45 * (1 + (1 - this.aspect)));
+        // aspect가 실제로 변경되었을 때만 업데이트
+        if (Math.abs(newAspect - this.aspect) < 0.001) {
+            return; // 미세한 변화는 무시
         }
         
+        this.aspect = newAspect;
         this.updateProjectionMatrix();
     }
 
