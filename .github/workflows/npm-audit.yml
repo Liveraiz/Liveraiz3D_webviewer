@@ -1,0 +1,70 @@
+name: npm 취약점 점검
+
+# PR 마다 배포 의존성의 high 이상 취약점을 막고, main 반영(릴리스)마다 결과를 기록하고,
+# 새로 공개되는 취약점은 매주 확인한다(CRS 5장 No.7). 빌드·시험 도구(devDependencies)의 취약점은
+# 배포 파일에 들어가지 않으므로 기록만 하고 막지 않는다.
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 0 * * 1" # 매주 월요일 09:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # package-lock.json 만으로 점검한다(설치하지 않는다).
+      - name: Save full report
+        if: always()
+        run: |
+          npm audit --json > npm-audit.json || true
+          npm audit > npm-audit.txt || true
+          npm audit --omit=dev > npm-audit-production.txt || true
+
+      - name: Write summary
+        if: always()
+        run: |
+          {
+            echo "### npm 취약점 점검 (${GITHUB_SHA::7})"
+            echo ""
+            echo "배포 의존성"
+            echo '```'
+            tail -n 20 npm-audit-production.txt
+            echo '```'
+            echo "전체(빌드·시험 도구 포함)"
+            echo '```'
+            tail -n 5 npm-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ github.sha }}
+          path: |
+            npm-audit.json
+            npm-audit.txt
+            npm-audit-production.txt
+          retention-days: 90
+
+      - name: Fail on high or critical in production dependencies
+        run: npm audit --omit=dev --audit-level=high
