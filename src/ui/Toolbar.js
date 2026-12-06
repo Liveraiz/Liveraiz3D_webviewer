@@ -18,6 +18,7 @@ export default class Toolbar {
         this.liverViewer = options.liverViewer;
         this.meshes = options.meshes;
         this.measurementTool = options.measurementTool;
+        this.surfacePenTool = options.surfacePenTool;
 
         // ✅ 현재 로드된 모델명 (로컬 파일 로드 대응)
         this.currentLoadedModel = "";
@@ -822,6 +823,10 @@ export default class Toolbar {
                 ) {
                     // ✅ ROI vessel 버튼 비활성화 처리 추가
                     this.lungVesselROI.disableLungVesselROI();
+                } else if (
+                    this.activeMeasurementButton === this.surfacePenButton
+                ) {
+                    this.surfacePenTool?.disable();
                 }
             }
             button.classList.add("active");
@@ -1229,6 +1234,8 @@ export default class Toolbar {
                             this.measurementTool.disableMeasurementMode();
                         } else if (this.activeMeasurementButton === this.angleMeasurementButton) {
                             this.measurementTool.disableMeasurementMode();
+                        } else if (this.activeMeasurementButton === this.surfacePenButton) {
+                            this.surfacePenTool?.disable();
                         }
                         this.activeMeasurementButton.classList.remove("active");
                         this.applyButtonStyle(this.activeMeasurementButton);
@@ -1297,6 +1304,25 @@ export default class Toolbar {
             );
         };
 
+        // 표면 펜 버튼 (메시 표면에 절제선 등 그리기)
+        if (this.surfacePenTool) {
+            this.surfacePenButton = this.createButton(
+                this.getPenIcon(this.liverViewer?.isDarkMode || false),
+                "Surface Pen (draw on surface)",
+                "surface-pen"
+            );
+            this.surfacePenButton.setAttribute("aria-label", "Surface Pen");
+            allButtonsContainer.appendChild(this.surfacePenButton);
+
+            this.surfacePenButton.onclick = () => {
+                this.toggleMeasurementButton(
+                    this.surfacePenButton,
+                    () => this.surfacePenTool.enable(),
+                    () => this.surfacePenTool.disable()
+                );
+            };
+        }
+
         // // 리셋 버튼
         // this.resetButton = this.createButton(
         //     this.getResetIcon(),
@@ -1330,7 +1356,8 @@ export default class Toolbar {
             this.lungVesselROIButton,
             this.distanceMeasurementButton,
             this.angleMeasurementButton,
-        ];
+            this.surfacePenButton,
+        ].filter(Boolean);
 
         if (this.isMobile) {
             this.mobileToolbarButtons.forEach((button) => {
@@ -1401,6 +1428,15 @@ export default class Toolbar {
   <path d="M22.17,10.46c-.28,0-.5-.22-.5-.5v-5.83c0-.28.22-.5.5-.5s.5.22.5.5v5.83c0,.28-.22.5-.5.5Z" fill="${color}"/>
   <path d="M4.75,9.29c-.13,0-.26-.05-.35-.15l-1.75-1.75c-.2-.2-.2-.51,0-.71l1.75-1.75c.2-.2.51-.2.71,0s.2.51,0,.71l-1.4,1.4,1.4,1.4c.2.2.2.51,0,.71-.1.1-.23.15-.35.15Z" fill="${color}"/>
   <path d="M19.25,9.29c-.13,0-.26-.05-.35-.15-.2-.2-.2-.51,0-.71l1.4-1.4-1.4-1.4c-.2-.2-.2-.51,0-.71s.51-.2.71,0l1.75,1.75c.09.09.15.22.15.35s-.05.26-.15.35l-1.75,1.75c-.1.1-.23.15-.35.15Z" fill="${color}"/>
+</svg>`;
+    }
+
+    getPenIcon(isDarkMode) {
+        const color = isDarkMode ? "#ffffff" : "#1a1a1a";
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M15.2 4.3l4.5 4.5L9 19.5l-5.3 1 1-5.3z"/>
+  <path d="M13.4 6.1l4.5 4.5"/>
+  <path d="M13 21c2-1.6 4-1.6 5.5-.6s2.5.9 3.5-.2"/>
 </svg>`;
     }
 
@@ -1857,6 +1893,8 @@ export default class Toolbar {
             } else if (this.activeMeasurementButton === this.lungVesselROIButton) {
                 // ✅ ROI vessel 버튼 비활성화 처리 추가
                 this.lungVesselROI.disableLungVesselROI();
+            } else if (this.activeMeasurementButton === this.surfacePenButton) {
+                this.surfacePenTool?.disable();
             }
 
             this.activeMeasurementButton = null;
@@ -1895,6 +1933,8 @@ export default class Toolbar {
                 button.innerHTML = this.getRulerIcon(currentIsDarkMode);
             } else if (button.id === 'angle-measurement') {
                 button.innerHTML = this.getAngleIcon(currentIsDarkMode);
+            } else if (button.id === 'surface-pen') {
+                button.innerHTML = this.getPenIcon(currentIsDarkMode);
             } else if (button.id === 'see-through') {
                 button.innerHTML = this.getSeeThroughIcon(currentIsDarkMode);
             } else if (button.id === 'reset-camera') {

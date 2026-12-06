@@ -23,6 +23,7 @@ import ViewerState from "./ViewerState";
 import { PanelManager } from "../ui/PanelManager";
 import TextPanel from "../ui/TextPanel";
 import MeasurementTool from "../functions/measurementTool";
+import SurfacePenTool from "../functions/SurfacePenTool";
 import MeshTooltip from "../ui/MeshTooltip";
 import LoadingBar from "../ui/LoadingBar";
 import LogoManager from "../ui/LogoManager";
@@ -380,6 +381,14 @@ export default class LiverViewer {
             this.isMobile
         );
 
+        // SurfacePenTool 초기화 - 메시 표면에 선 긋기 (예: 절제선 표시)
+        this.surfacePenTool = new SurfacePenTool({
+            scene: this.scene,
+            camera: this.camera,
+            renderer: this.renderer.renderer,
+            isMobile: this.isMobile,
+        });
+
         // MeshTooltip 초기화 및 설정
         this.meshTooltip = new MeshTooltip();
         this.meshTooltip.isMobile = this.isMobile;
@@ -400,6 +409,7 @@ export default class LiverViewer {
             modelSelector: this.modelSelector,
             meshTransform: this.meshTransform,
             measurementTool: this.measurementTool,
+            surfacePenTool: this.surfacePenTool,
             objectListPanel: this.objectListPanel, // ObjectListPanel 전달
             isDarkMode: this.isDarkMode,
         });
@@ -449,6 +459,9 @@ export default class LiverViewer {
                         // 모델 로드 완료 후 marker size 업데이트
                         this.measurementTool.refreshMarkerSize();
                     }
+
+                    // 표면 펜: 이전 모델에 그린 선 정리
+                    this.surfacePenTool?.onModelLoaded();
 
                     // Toolbar의 측정 도구 버튼 상태 초기화
                     if (this.toolbar) {
