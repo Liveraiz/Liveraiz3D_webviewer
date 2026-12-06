@@ -19,6 +19,7 @@ const MAX_WIDTH = 12;
  * - 펜 모드에서 메시 위에서 드래그를 시작하면 그리기, 빈 공간에서 시작하면 기존처럼 회전.
  * - 각 선은 시작 지점의 메시(anchor) 로컬 좌표로 저장되어 메시 이동/회전을 따라감.
  * - 선 굵기는 화면 픽셀 기준(Line2), 표면 법선 방향으로 살짝 띄워 z-fighting 방지.
+ * - 패널의 Lines 목록에서 선별 표시/숨김·삭제 가능.
  * - 저장 기능 없음: 모델을 새로 불러오면 선은 초기화됨.
  */
 export default class SurfacePenTool {
@@ -54,6 +55,7 @@ export default class SurfacePenTool {
         this.swallowClick = this.swallowClick.bind(this);
         this.onDocPointerDown = this.onDocPointerDown.bind(this);
         this.positionPanel = this.positionPanel.bind(this);
+        this.onResize = this.onResize.bind(this);
 
         this.panel = this.createPanel();
     }
@@ -65,7 +67,7 @@ export default class SurfacePenTool {
         this.enabled = true;
         window.addEventListener("pointerdown", this.onPointerDown, true);
         window.addEventListener("keydown", this.onKeyDown);
-        window.addEventListener("resize", this.positionPanel);
+        window.addEventListener("resize", this.onResize);
         this.renderer.domElement.style.cursor = "crosshair";
         this.panel.style.display = "flex";
         this.positionPanel();
@@ -78,10 +80,12 @@ export default class SurfacePenTool {
         this.enabled = false;
         window.removeEventListener("pointerdown", this.onPointerDown, true);
         window.removeEventListener("keydown", this.onKeyDown);
-        window.removeEventListener("resize", this.positionPanel);
+        window.removeEventListener("resize", this.onResize);
+        clearTimeout(this.resizeTimer);
         this.renderer.domElement.style.cursor = "";
         this.panel.style.display = "none";
         this.togglePalette(false);
+        this.toggleList(false);
     }
 
     // ------------------------------------------------------------------ 입력
@@ -379,6 +383,23 @@ export default class SurfacePenTool {
         this.updatePanel();
     }
 
+    deleteStroke(stroke) {
+        this.disposeLine(stroke);
+        this.strokes = this.strokes.filter((s) => s !== stroke);
+        this.updatePanel();
+    }
+
+    setStrokeVisible(stroke, visible) {
+        stroke.visible = visible;
+        if (stroke.line) stroke.line.visible = visible;
+        this.updatePanel();
+    }
+
+    toggleAllStrokes() {
+        const show = !this.strokes.some((s) => s.visible !== false);
+        this.strokes.forEach((s) => this.setStrokeVisible(s, show));
+    }
+
     clearAll() {
         this.finishStroke();
         this.strokes.forEach((s) => this.disposeLine(s));
@@ -416,9 +437,14 @@ export default class SurfacePenTool {
             userSelect: "none",
             flexWrap: "wrap",
             justifyContent: "center",
+            // left:50% + translate 조합은 shrink-to-fit 폭이 화면 절반으로 제한되므로 명시
+            width: "max-content",
             maxWidth: "calc(100vw - 32px)",
             boxSizing: "border-box",
         });
+        if (this.isMobile) {
+            Object.assign(panel.style, { gap: "8px 10px", padding: "10px 12px" });
+        }
         // 패널 위 입력이 3D 캔버스/컨트롤로 전달되지 않도록
         panel.addEventListener("pointerdown", (e) => e.stopPropagation());
 
@@ -441,11 +467,13 @@ export default class SurfacePenTool {
             boxShadow: "0 0 0 1px rgba(0,0,0,0.4)",
         });
         this.colorButton.onclick = () => this.togglePalette();
+        if (this.isMobile) Object.assign(this.colorButton.style, { width: "34px", height: "34px" });
         colorWrap.appendChild(this.colorButton);
-
-        this.palette = this.createPalette();
-        colorWrap.appendChild(this.palette);
         panel.appendChild(colorWrap);
+
+        // 팝오버는 패널(화면 중앙 고정) 기준으로 가운데 정렬 → 좁은 화면에서 잘리지 않음
+        this.palette = this.createPalette();
+        panel.appendChild(this.palette);
 
         panel.appendChild(this.makeDivider());
 
@@ -474,6 +502,13 @@ export default class SurfacePenTool {
         this.sizeInput.value = String(this.lineWidth);
         this.sizeInput.setAttribute("aria-label", "Brush size");
         Object.assign(this.sizeInput.style, { width: "96px", cursor: "pointer", accentColor: "#fff" });
+        if (this.isMobile) {
+            // 터치용 큰 thumb/히트 영역 (pseudo-element라 스타일시트로 지정)
+            this.sizeInput.classList.add("surface-pen-range");
+            SurfacePenTool.injectMobileStyles();
+            // 폴드 커버(280px) 같은 초소형 화면에선 슬라이더를 줄여 색상 버튼과 한 줄 유지
+            Object.assign(this.sizeInput.style, { width: "clamp(88px, calc(100vw - 184px), 120px)", height: "34px", margin: "0" });
+        }
         this.sizeInput.oninput = () => {
             this.lineWidth = Number(this.sizeInput.value);
             this.updatePanel();
@@ -496,6 +531,10 @@ export default class SurfacePenTool {
         this.liverOnlyInput.onchange = () => {
             this.liverOnly = this.liverOnlyInput.checked;
         };
+        if (this.isMobile) {
+            Object.assign(liverLabel.style, { minHeight: "34px", padding: "0 6px", gap: "8px" });
+            Object.assign(this.liverOnlyInput.style, { width: "20px", height: "20px", margin: "0" });
+        }
         liverLabel.append(this.liverOnlyInput, document.createTextNode("Liver only"));
         liverLabel.title = "간 실질 메시에만 그리기 (앞의 혈관/종양 무시)";
         panel.appendChild(liverLabel);
@@ -508,8 +547,252 @@ export default class SurfacePenTool {
         }, "모든 선 지우기");
         panel.append(this.undoBtn, this.clearBtn);
 
+        panel.appendChild(this.makeDivider());
+
+        // --- 그린 선 목록 (선별 표시/숨김, 삭제)
+        this.listButton = this.makeTextButton("Lines (0)", () => this.toggleList(), "그린 선 목록");
+        this.listButton.setAttribute("aria-haspopup", "true");
+        this.listPop = this.createStrokeList();
+        panel.append(this.listButton, this.listPop);
+
         document.body.appendChild(panel);
         return panel;
+    }
+
+    createStrokeList() {
+        const pop = document.createElement("div");
+        Object.assign(pop.style, {
+            display: "none",
+            position: "absolute",
+            bottom: "calc(100% + 12px)",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: this.isMobile ? "260px" : "230px",
+            maxWidth: "calc(100vw - 32px)",
+            padding: "8px",
+            borderRadius: "0.75rem",
+            backgroundColor: "rgba(20, 20, 22, 0.92)",
+            backdropFilter: "blur(6px)",
+            WebkitBackdropFilter: "blur(6px)",
+            boxShadow: "0 6px 20px rgba(0,0,0,0.35)",
+            flexDirection: "column",
+            gap: "6px",
+            boxSizing: "border-box",
+        });
+        pop.dataset.display = "flex";
+
+        const header = document.createElement("div");
+        Object.assign(header.style, {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0 2px",
+            fontSize: "12px",
+            color: "rgba(255,255,255,0.7)",
+        });
+        const title = document.createElement("span");
+        title.textContent = "Lines";
+        this.toggleAllBtn = this.makeTextButton("Hide all", () => this.toggleAllStrokes(), "모든 선 표시/숨김");
+        if (!this.isMobile) Object.assign(this.toggleAllBtn.style, { fontSize: "12px", padding: "2px 8px" });
+        header.append(title, this.toggleAllBtn);
+
+        this.listBody = document.createElement("div");
+        this.listBody.setAttribute("role", "list");
+        Object.assign(this.listBody.style, {
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+            maxHeight: "240px",
+            overflowY: "auto",
+        });
+
+        pop.append(header, this.listBody);
+        return pop;
+    }
+
+    renderStrokeList() {
+        if (!this.listBody) return;
+        this.listBody.replaceChildren();
+        // 호버 중 다시 그려지면 pointerleave가 오지 않으므로 강조 굵기 원복
+        clearTimeout(this.flashTimer);
+        this.strokes.forEach((s) => this.setStrokeHighlight(s, false));
+        this.fitListHeight();
+
+        if (this.strokes.length === 0) {
+            const empty = document.createElement("div");
+            empty.textContent = "아직 그린 선이 없습니다";
+            Object.assign(empty.style, { padding: "8px 4px", fontSize: "12px", color: "rgba(255,255,255,0.55)" });
+            this.listBody.appendChild(empty);
+        }
+
+        this.strokes.forEach((s) => {
+            const visible = s.visible !== false;
+            const row = document.createElement("div");
+            row.setAttribute("role", "listitem");
+            Object.assign(row.style, {
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "4px 4px 4px 6px",
+                borderRadius: "6px",
+            });
+            // 마우스: 호버 동안 해당 선을 굵게 / 터치: 행을 탭하면 잠깐 굵게 → 어느 선인지 식별
+            row.onpointerenter = (e) => {
+                if (e.pointerType !== "mouse") return;
+                row.style.background = "rgba(255,255,255,0.08)";
+                this.setStrokeHighlight(s, true);
+            };
+            row.onpointerleave = (e) => {
+                if (e.pointerType !== "mouse") return;
+                row.style.background = "";
+                this.setStrokeHighlight(s, false);
+            };
+            row.onclick = (e) => {
+                if (e.target.closest("button") || this.isMouseHovering(e)) return;
+                this.flashStroke(s, row);
+            };
+
+            const dot = document.createElement("span");
+            Object.assign(dot.style, {
+                flex: "0 0 auto",
+                width: "12px",
+                height: "12px",
+                borderRadius: "50%",
+                background: s.color,
+                boxShadow: "0 0 0 1px rgba(255,255,255,0.4)",
+            });
+
+            const text = document.createElement("div");
+            Object.assign(text.style, {
+                flex: "1 1 auto",
+                minWidth: "0",
+                display: "flex",
+                flexDirection: "column",
+                opacity: visible ? "1" : "0.45",
+            });
+            const name = document.createElement("span");
+            name.textContent = `Line ${s.id}`;
+            const sub = document.createElement("span");
+            sub.textContent = s.anchorName;
+            sub.title = s.anchorName;
+            Object.assign(sub.style, {
+                fontSize: "11px",
+                color: "rgba(255,255,255,0.55)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+            });
+            text.append(name, sub);
+
+            const eye = this.makeIconButton(
+                this.getEyeIcon(visible),
+                visible ? `Line ${s.id} 숨기기` : `Line ${s.id} 표시`,
+                () => this.setStrokeVisible(s, !visible)
+            );
+            eye.setAttribute("aria-pressed", String(!visible));
+            const del = this.makeIconButton(
+                `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+                `Line ${s.id} 삭제`,
+                () => this.deleteStroke(s)
+            );
+
+            row.append(dot, text, eye, del);
+            this.listBody.appendChild(row);
+        });
+
+        const anyVisible = this.strokes.some((s) => s.visible !== false);
+        this.toggleAllBtn.textContent = anyVisible ? "Hide all" : "Show all";
+        this.toggleAllBtn.disabled = this.strokes.length === 0;
+        this.toggleAllBtn.style.opacity = this.strokes.length === 0 ? "0.4" : "1";
+    }
+
+    setStrokeHighlight(stroke, on) {
+        if (stroke.line) stroke.line.material.linewidth = on ? stroke.width * 2.5 : stroke.width;
+    }
+
+    isMouseHovering(e) {
+        return e.pointerType === "mouse" || (!e.pointerType && matchMedia("(hover: hover)").matches);
+    }
+
+    /** 터치 기기용: 선을 1.2초간 굵게 강조 */
+    flashStroke(stroke, row) {
+        clearTimeout(this.flashTimer);
+        this.strokes.forEach((s) => this.setStrokeHighlight(s, s === stroke));
+        this.listBody.querySelectorAll("[role=listitem]").forEach((r) => (r.style.background = ""));
+        row.style.background = "rgba(255,255,255,0.12)";
+        this.flashTimer = setTimeout(() => {
+            this.setStrokeHighlight(stroke, false);
+            row.style.background = "";
+        }, 1200);
+    }
+
+    /**
+     * 목록 높이를 패널 위 남은 공간에 맞춤.
+     * 모바일은 화면의 30%로 제한해 3D 뷰가 가려지지 않도록 함 (나머지는 스크롤).
+     */
+    fitListHeight() {
+        if (!this.listBody || !this.panel) return;
+        const panelTop = this.panel.getBoundingClientRect().top;
+        const chrome = 12 + 16 + 56; // 팝오버 간격 + 화면 위 여백 + 헤더/패딩
+        const available = panelTop - chrome;
+        const cap = this.isMobile ? Math.round(window.innerHeight * 0.3) : 240;
+        this.listBody.style.maxHeight = `${Math.max(96, Math.min(240, cap, available))}px`;
+    }
+
+    onResize() {
+        // 폴더블 접기/펼치기 시 툴바 레이아웃이 뒤늦게 바뀌므로 한 번 더 맞춤
+        const apply = () => {
+            if (!this.enabled) return;
+            this.positionPanel();
+            this.fitListHeight();
+        };
+        apply();
+        clearTimeout(this.resizeTimer);
+        this.resizeTimer = setTimeout(apply, 200);
+    }
+
+    static injectMobileStyles() {
+        if (document.getElementById("surface-pen-styles")) return;
+        const style = document.createElement("style");
+        style.id = "surface-pen-styles";
+        style.textContent = `
+            .surface-pen-range { -webkit-appearance: none; appearance: none; background: transparent; touch-action: none; }
+            .surface-pen-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.35); }
+            .surface-pen-range::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.35); }
+            .surface-pen-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+            .surface-pen-range::-moz-range-thumb { width: 24px; height: 24px; border: none; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+        `;
+        document.head.appendChild(style);
+    }
+
+    makeIconButton(svg, label, onClick) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = svg;
+        b.title = label;
+        b.setAttribute("aria-label", label);
+        Object.assign(b.style, {
+            flex: "0 0 auto",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: this.isMobile ? "40px" : "26px",
+            height: this.isMobile ? "40px" : "26px",
+            padding: "0",
+            border: "none",
+            borderRadius: "6px",
+            background: "transparent",
+            color: "#fff",
+            cursor: "pointer",
+        });
+        b.onclick = onClick;
+        return b;
+    }
+
+    getEyeIcon(visible) {
+        return visible
+            ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`
+            : `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
     }
 
     createPalette() {
@@ -591,16 +874,37 @@ export default class SurfacePenTool {
     }
 
     togglePalette(force) {
-        if (!this.palette) return;
-        const open = force ?? this.palette.style.display === "none";
-        this.palette.style.display = open ? "grid" : "none";
-        this.colorButton?.setAttribute("aria-expanded", String(open));
-        if (open) document.addEventListener("pointerdown", this.onDocPointerDown, true);
+        this.togglePop(this.palette, this.colorButton, "grid", force);
+    }
+
+    toggleList(force) {
+        this.togglePop(this.listPop, this.listButton, "flex", force);
+    }
+
+    /** 팝오버 열기/닫기 (한 번에 하나만 열림) */
+    togglePop(pop, button, display, force) {
+        if (!pop) return;
+        const open = force ?? pop.style.display === "none";
+        if (open) {
+            if (pop !== this.palette) this.togglePalette(false);
+            if (pop !== this.listPop) this.toggleList(false);
+            if (pop === this.listPop) this.renderStrokeList();
+        }
+        pop.style.display = open ? display : "none";
+        button?.setAttribute("aria-expanded", String(open));
+
+        const anyOpen = [this.palette, this.listPop].some((p) => p && p.style.display !== "none");
+        if (anyOpen) document.addEventListener("pointerdown", this.onDocPointerDown, true);
         else document.removeEventListener("pointerdown", this.onDocPointerDown, true);
     }
 
     onDocPointerDown(event) {
-        if (!this.palette.parentElement.contains(event.target)) this.togglePalette(false);
+        const t = event.target;
+        if (!this.palette.contains(t) && !this.colorButton.contains(t)) this.togglePalette(false);
+        // 선 목록은 캔버스 조작(그리기/회전) 중에도 열어 둠 → 새 선이 바로 보이도록
+        if (t !== this.renderer.domElement && !this.listPop.contains(t) && !this.listButton.contains(t)) {
+            this.toggleList(false);
+        }
     }
 
     /** 하단 툴바를 가리지 않도록 툴바 바로 위에 패널 배치 */
@@ -614,6 +918,7 @@ export default class SurfacePenTool {
     makeDivider() {
         const d = document.createElement("span");
         Object.assign(d.style, { width: "1px", height: "18px", background: "rgba(255,255,255,0.3)" });
+        if (this.isMobile) d.style.display = "none"; // 좁은 화면에선 줄바꿈되어 고아 구분선이 생김
         return d;
     }
 
@@ -627,8 +932,8 @@ export default class SurfacePenTool {
             color: "#fff",
             border: "none",
             borderRadius: "6px",
-            padding: "4px 10px",
-            fontSize: "13px",
+            padding: this.isMobile ? "9px 14px" : "4px 10px",
+            fontSize: this.isMobile ? "14px" : "13px",
             cursor: "pointer",
         });
         b.onclick = onClick;
@@ -661,6 +966,9 @@ export default class SurfacePenTool {
             b.style.opacity = empty ? "0.4" : "1";
             b.style.cursor = empty ? "default" : "pointer";
         });
+
+        this.listButton.textContent = `Lines (${this.strokes.length})`;
+        if (this.listPop.style.display !== "none") this.renderStrokeList();
     }
 
     dispose() {
