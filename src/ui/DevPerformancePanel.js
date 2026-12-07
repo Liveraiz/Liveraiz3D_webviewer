@@ -13,29 +13,76 @@ export class DevPerformancePanel {
         this.threeRenderer = threeRenderer;
         this.statsPanel = null;
         this.infoEl = null;
+        this.isVisible = true;
+        this.disposed = false;
         this.lastInfoUpdate = 0;
         this.infoUpdateIntervalMs = 500;
 
+        this.createContainer();
         this.createRenderInfoOverlay();
         this.loadStatsPanel();
+    }
+
+    createContainer() {
+        this.container = document.createElement('div');
+        this.container.id = 'dev-performance-panel';
+        Object.assign(this.container.style, {
+            position: 'fixed',
+            left: 'calc(env(safe-area-inset-left, 0px) + 8px)',
+            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)',
+            zIndex: '800',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: '4px'
+        });
+
+        this.content = document.createElement('div');
+        this.content.id = 'dev-performance-content';
+
+        this.toggleButton = document.createElement('button');
+        this.toggleButton.type = 'button';
+        this.toggleButton.setAttribute('aria-controls', this.content.id);
+        Object.assign(this.toggleButton.style, {
+            background: 'rgba(0, 0, 0, 0.8)',
+            color: '#4dffb8',
+            border: '1px solid rgba(77, 255, 184, 0.35)',
+            borderRadius: '4px',
+            font: '11px/1.4 monospace',
+            padding: '6px 8px',
+            minHeight: '32px',
+            cursor: 'pointer'
+        });
+        this.handleToggle = () => this.setVisible(!this.isVisible);
+        this.toggleButton.addEventListener('click', this.handleToggle);
+        this.container.append(this.content, this.toggleButton);
+        document.body.appendChild(this.container);
+        this.setVisible(this.isVisible);
+    }
+
+    setVisible(visible) {
+        this.isVisible = visible;
+        this.content.hidden = !visible;
+        this.toggleButton.textContent = visible ? 'Hide performance' : 'Show performance';
+        this.toggleButton.setAttribute('aria-expanded', String(visible));
     }
 
     async loadStatsPanel() {
         try {
             const { default: Stats } = await import('three/examples/jsm/libs/stats.module.js');
+            if (this.disposed) return;
             this.statsPanel = new Stats();
             this.statsPanel.showPanel(0); // 0: fps, 1: ms, 2: mb
 
             Object.assign(this.statsPanel.dom.style, {
-                position: 'fixed',
-                right: '0px',
+                position: 'static',
+                right: 'auto',
                 left: 'auto',
-                bottom: '0px',
-                top: 'auto',
-                zIndex: '800'
+                bottom: 'auto',
+                top: 'auto'
             });
 
-            document.body.appendChild(this.statsPanel.dom);
+            this.content.appendChild(this.statsPanel.dom);
         } catch (error) {
             console.warn('[DevPerformancePanel] stats.module.js 로드 실패:', error);
         }
@@ -45,10 +92,6 @@ export class DevPerformancePanel {
         this.infoEl = document.createElement('div');
         this.infoEl.id = 'dev-render-info-panel';
         Object.assign(this.infoEl.style, {
-            position: 'fixed',
-            right: '0px',
-            bottom: '50px',
-            zIndex: '800',
             background: 'rgba(0, 0, 0, 0.75)',
             color: '#4dffb8',
             font: '11px/1.4 monospace',
@@ -58,7 +101,7 @@ export class DevPerformancePanel {
             borderRadius: '2px'
         });
         this.infoEl.textContent = 'Render Info: --';
-        document.body.appendChild(this.infoEl);
+        this.content.appendChild(this.infoEl);
     }
 
     /** tick() 시작 시 호출 (stats.js FPS 측정 시작) */
@@ -94,15 +137,14 @@ export class DevPerformancePanel {
     }
 
     dispose() {
-        if (this.statsPanel?.dom?.parentNode) {
-            this.statsPanel.dom.parentNode.removeChild(this.statsPanel.dom);
-        }
+        this.disposed = true;
+        this.toggleButton?.removeEventListener('click', this.handleToggle);
+        this.container?.remove();
         this.statsPanel = null;
-
-        if (this.infoEl?.parentNode) {
-            this.infoEl.parentNode.removeChild(this.infoEl);
-        }
         this.infoEl = null;
+        this.content = null;
+        this.toggleButton = null;
+        this.container = null;
     }
 }
 

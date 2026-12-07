@@ -20,11 +20,11 @@
 | Arteries | `pulmonary_artery`, `S8_arteries`, `A2` | `Seg8_arteries`는 Lobes보다 Arteries 분류가 우선합니다. |
 | Veins | `pulmonary_vein`, `Remnant_veins`, `V2` | `remnant`와 함께 있어도 Veins가 우선합니다. |
 | Bronchus | `bronchus`, `airway`, `Seg8_bronchus`, `B2` | 기관지 이름이 있으면 Lobes보다 우선합니다. |
-| Cancer | `Cancer_1`, `Tumor_1`, `Nodule_1`, `GGO_1`, `nodule_margin` | 병변·margin·주석 탐색용 분류입니다. GGO를 암으로 판정한다는 뜻이 아닙니다. |
+| Lesion Target | `Cancer_1`, `Tumor_1`, `Nodule_1`, `GGO_1`, `nodule_margin` | 병변·margin·주석 탐색용 분류입니다. GGO를 암으로 판정한다는 뜻이 아닙니다. |
 | Other | 위 이름 규칙에 해당하지 않는 메쉬 | 알아보기 쉬운 실제 구조물 이름을 유지합니다. |
 | Volumes | 기존 `vol` 포함 보조 메쉬 | `vol`은 예약된 목록 규칙입니다. 일반 폐엽·병변 이름에는 불필요하게 넣지 않습니다. |
 
-병변/GGO 이름이 가장 먼저 분류되고, 그 다음 기관지·동맥·정맥, 마지막으로 폐엽 이름을 검사합니다. 예를 들어 `Seg8_GGO`는 Cancer 목록에 들어갑니다. 분류 단어를 여러 종류 섞어 넣지 않는 편이 좋습니다.
+병변/GGO 이름이 가장 먼저 분류되고, 그 다음 기관지·동맥·정맥, 마지막으로 폐엽 이름을 검사합니다. 예를 들어 `Seg8_GGO`는 Lesion Target 목록에 들어갑니다. 분류 단어를 여러 종류 섞어 넣지 않는 편이 좋습니다.
 
 자체 이름으로 분류되지 않는 자식 메쉬는 가까운 부모 이름의 분류를 이어받습니다. 개별 메쉬에 구조물 이름을 직접 지정하면 더 명확합니다. 이 상속 규칙은 **목록 분류**에 적용되며, 부모 이름이 `GGO`라고 자식 메쉬에 GGO 셰이더가 자동으로 적용되는 것은 아닙니다.
 
@@ -43,6 +43,8 @@
 - GGO는 ROI ON/OFF 모두 전용 질감을 유지합니다. 일반 Cancer/Tumor/Nodule은 고형 병변 재질과 구분해 제작합니다.
 
 ## 4. GGO 메쉬 제작
+
+`GGN`과 `spicule` 메쉬에도 GGO와 동일한 전용 재질, Lesion Target 목록 분류, 불투명도 조절 및 ROI 질감 유지 규칙을 적용합니다. 대소문자를 구분하지 않으며 `spicule`, `Spicule1`, `T_spicule_2`, `spicule.001`처럼 독립된 토큰과 숫자 접미사를 인식합니다. 재질 이름만이 아니라 내보낸 메쉬 노드 이름에 지정해야 합니다.
 
 | 이름 | 자동 GGO 적용 | 이유 |
 | --- | --- | --- |

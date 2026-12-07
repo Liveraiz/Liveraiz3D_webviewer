@@ -333,9 +333,13 @@ export class ObjectListPanel {
     // 탭 정렬 순서 (All 다음 Right/Left가 가장 먼저 오도록 고정)
     static CATEGORY_ORDER = ["right", "left", "lobes", "arteries", "veins", "bronchus", "cancer"];
 
+    getCategoryLabel(category) {
+        if (this.isLungList && category === 'cancer') return 'Lesion Target';
+        return ObjectListPanel.CATEGORY_LABELS[category] || category;
+    }
+
     // 카테고리 탭 바 생성 (전체 목록은 그대로 두고 탭으로 필터링만 함)
     createCategoryTabBar(presentCategories) {
-        const categoryMeta = ObjectListPanel.CATEGORY_LABELS;
         const tabs = ["all", ...presentCategories];
 
         const tabBar = document.createElement("div");
@@ -354,7 +358,7 @@ export class ObjectListPanel {
             button.dataset.tabActive = isActive ? "1" : "0";
             button.type = 'button';
             button.setAttribute('aria-pressed', String(isActive));
-            button.textContent = key === "all" ? "All" : categoryMeta[key];
+            button.textContent = key === "all" ? "All" : this.getCategoryLabel(key);
             Object.assign(button.style, {
                 padding: "5px 12px",
                 fontSize: "12px",
@@ -495,7 +499,7 @@ export class ObjectListPanel {
     createCategoryToggleRow(category, options = {}) {
         const { expandable = false, expanded = false, onToggleExpand = null, countLabel = null, sectionId = null } = options;
         const meshes = this.getCategoryMeshes(category);
-        const label = ObjectListPanel.CATEGORY_LABELS[category] || category;
+        const label = this.getCategoryLabel(category);
         const allVisible = meshes.length > 0 && meshes.every((mesh) => mesh.visible);
 
         const row = document.createElement("div");
@@ -643,7 +647,7 @@ export class ObjectListPanel {
                 membersContainer = content;
             } else {
                 const heading = this.createCategoryToggleRow(category);
-                heading.querySelector('.category-toggle-label').textContent = `${ObjectListPanel.CATEGORY_LABELS[category]} · ${members.length}`;
+                heading.querySelector('.category-toggle-label').textContent = `${this.getCategoryLabel(category)} · ${members.length}`;
                 this.contentContainer.appendChild(heading);
             }
 

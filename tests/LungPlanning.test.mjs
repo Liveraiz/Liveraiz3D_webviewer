@@ -5,6 +5,7 @@ import { compareLungMeshes, getLungCategory, getLungMeshCategory, getNoduleMargi
 import { applyGgoStyle, GgoMaterial } from '../src/materials/GgoMaterial.js';
 import LungVesselROI from '../src/functions/LungVesselROI.js';
 import MaterialManager from '../src/materials/MaterialManager.js';
+import { isOpacityControllableMeshName } from '../src/utils/Constants.js';
 
 const mesh = (name, material = new THREE.MeshStandardMaterial()) => {
     const result = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), material);
@@ -28,12 +29,15 @@ test('lung ordering follows anatomy before opacity and naturally orders numbered
     assert.equal(getLungMeshCategory('Remnant_veins'), 'veins');
     assert.equal(getLungMeshCategory('Seg8_bronchus'), 'bronchus');
     assert.equal(getLungMeshCategory('Seg8_GGO'), 'cancer');
+    assert.equal(getLungMeshCategory('Seg8_spicule'), 'cancer');
+    assert.equal(getLungCategory({ name: 'branch', parent: { name: 'spicule' } }), 'cancer');
 });
 
 test('lung detection accepts local filenames and anatomy without changing liver/kidney lists', () => {
     for (const name of ['ROI_LUNG.glb', 'R_ROI_LUNG', 'patient-LUNG-2.gltf']) assert.equal(isLungModel(name), true);
     assert.equal(isLungModel('case.glb', [{ name: 'RUL_preserved' }]), true);
     assert.equal(isLungModel('case.glb', [{ name: 'T_GGO_1' }]), true);
+    assert.equal(isLungModel('case.glb', [{ name: 'T_spicule_1' }]), true);
     for (const name of ['Liver', 'kidney', 'Right_lobe', 'S1', 'arteries']) assert.equal(isLungModel('', [{ name }]), false);
 });
 
@@ -49,12 +53,20 @@ test('nodule margin meshes are recognized regardless of separator and their marg
     assert.equal(getNoduleMarginValue('nodules'), null);
 });
 
-test('only explicitly named GGO regions receive cloud styling, including multi-material meshes', () => {
-    for (const name of ['GGO', 'ggo1', 'T_GGO_2', 'GGO.001']) assert.equal(isGgoMeshName(name), true);
-    for (const name of ['cancer', 'infiltration', 'nodule', 'eggocyte', 'ground glass', 'ground-glass opacity', 'ground_glass']) assert.equal(isGgoMeshName(name), false);
+test('cloud region aliases support numbered tokens, lesion grouping and opacity controls', () => {
+    for (const name of ['GGO', 'ggo1', 'T_GGO_2', 'GGO.001', 'GGN', 'ggn1', 'T_GGN_2', 'GGN.001', 'spicule', 'SPICULE1', 'T_spicule_2', 'spicule.001']) {
+        assert.equal(isGgoMeshName(name), true, name);
+        assert.equal(getLungMeshCategory(name), 'cancer', name);
+        assert.equal(isOpacityControllableMeshName(name), true, name);
+    }
+    for (const name of ['cancer', 'infiltration', 'nodule', 'eggocyte', 'ground glass', 'ground-glass opacity', 'ground_glass', 'RULspicule', 'spiculeRegion', 'spicules']) assert.equal(isGgoMeshName(name), false, name);
+});
+
+for (const regionName of ['GGO', 'GGN', 'spicule']) {
+test(`${regionName} receives cloud styling, including multi-material meshes`, () => {
     const shared = new THREE.MeshStandardMaterial({ color: 'red' });
     const solid = mesh('Cancer', shared);
-    const ggo = mesh('GGO', [shared, shared]);
+    const ggo = mesh(regionName, [shared, shared]);
     const positions = ggo.geometry.attributes.position.array.slice();
     assert.equal(applyGgoStyle(solid), false);
     assert.equal(applyGgoStyle(ggo), true);
@@ -71,10 +83,10 @@ test('only explicitly named GGO regions receive cloud styling, including multi-m
     }
 });
 
-test('ROI repeats, opacity edits, disposal and GGO shader restoration stay synchronized', t => {
+test(`${regionName}: ROI repeats, opacity edits, disposal and shader restoration stay synchronized`, t => {
     for (const method of ['log', 'warn', 'debug', 'groupCollapsed', 'groupEnd', 'table']) t.mock.method(console, method, () => {});
     const scene = new THREE.Scene();
-    const ggo = mesh('GGO');
+    const ggo = mesh(regionName);
     applyGgoStyle(ggo);
     const other = mesh('RUL', [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()]);
     const cancer = mesh('Cancer');
@@ -104,9 +116,9 @@ test('ROI repeats, opacity edits, disposal and GGO shader restoration stay synch
     assert.deepEqual(states, [true, false, true, false]);
 });
 
-test('per-frame transparency management preserves GGO even at full and zero slider opacity', () => {
+test(`${regionName}: per-frame transparency management preserves full and zero slider opacity`, () => {
     const manager = Object.create(MaterialManager.prototype);
-    const ggo = mesh('GGO');
+    const ggo = mesh(regionName);
     applyGgoStyle(ggo);
     for (const pcd of [false, true]) {
         manager.isPCDModel = pcd;
@@ -120,3 +132,4 @@ test('per-frame transparency management preserves GGO even at full and zero slid
         }
     }
 });
+}
