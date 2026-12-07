@@ -17,8 +17,8 @@ export default class TopBar {
     }) {
         // isMobile이 전달되지 않은 경우 자동 감지 (크롬 개발자 도구 모바일 시뮬레이션 포함)
         this.isMobile = isMobile !== undefined ? isMobile : this.detectMobile();
-        // 전체화면 버튼은 태블릿에서만 노출 (일반 모바일/데스크톱 PC는 불필요)
-        this.isTablet = this.detectTablet();
+        // 태블릿은 데스크톱 모드/레이아웃에서도 전체화면 버튼을 제공한다.
+        this.showFullscreenButton = this.shouldShowFullscreenButton();
         this.fullscreenManager = new FullscreenManager();
         this.fullscreenButton = null;
         this._fullscreenNotice = null;
@@ -60,9 +60,9 @@ export default class TopBar {
         return new DeviceDetector().isMobile();
     }
 
-    // 태블릿 감지 메서드 (전체화면 버튼 노출 여부 판단용)
-    detectTablet() {
-        return new DeviceDetector().isTablet();
+    // 전체화면 버튼 노출 여부는 레이아웃 설정과 독립적으로 판단한다.
+    shouldShowFullscreenButton() {
+        return new DeviceDetector().shouldShowFullscreenButton();
     }
 
     /**
@@ -371,7 +371,7 @@ export default class TopBar {
         document.body.insertBefore(topBar, document.body.firstChild);
 
         // 전체화면 토글 버튼: 태블릿에서만 화면 우측 하단에 플로팅으로 노출 (일반 모바일/데스크톱 PC는 불필요)
-        if (this.isTablet) {
+        if (this.showFullscreenButton) {
             this.fullscreenButton = this.createFullscreenFloatingButton();
         }
 

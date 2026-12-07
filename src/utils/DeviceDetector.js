@@ -60,10 +60,13 @@ export class DeviceDetector {
       const hasTouch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
       const coarsePointer =
           window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      const anyCoarsePointer =
+          window.matchMedia && window.matchMedia("(any-pointer: coarse)").matches;
 
       return {
           hasTouch,
           coarsePointer,
+          anyCoarsePointer,
       };
   }
 
@@ -116,8 +119,17 @@ export class DeviceDetector {
           return true;
       }
 
+      return this.isTabletDevice();
+  }
+
+  // 전체화면 버튼은 데스크톱 레이아웃 강제 설정과 별개로 태블릿에서 제공한다.
+  shouldShowFullscreenButton() {
+      return this.getForceTablet() || this.isTabletDevice();
+  }
+
+  isTabletDevice() {
       const userAgent = this.userAgent.toLowerCase();
-      const { hasTouch, coarsePointer } = this.getPointerContext();
+      const { hasTouch, coarsePointer, anyCoarsePointer } = this.getPointerContext();
 
       // 기존 태블릿 기기
       const tabletRegex =
@@ -126,13 +138,16 @@ export class DeviceDetector {
       // 최신 태블릿 모델
       const modernTabletRegex = /ipad pro|galaxy tab|matepad|mi pad|surface|ipad air|ipad mini|galaxy z fold/i;
 
-      // 화면 크기 기반 감지 (600px 이상 900px 미만)
-      const isTabletViewport = window.innerWidth >= 600 && window.innerWidth < 900;
+      // 데스크톱 UA에서도 큰 터치 화면을 감지한다. 창 너비 상한을 두지 않고,
+      // 화면의 짧은 변을 사용해 가로 모드 휴대폰과 태블릿 분할 화면을 구분한다.
+      const screenWidth = window.screen?.width || window.innerWidth;
+      const screenHeight = window.screen?.height || window.innerHeight;
+      const isTabletScreen = Math.min(screenWidth, screenHeight) >= 600;
 
       return (
           tabletRegex.test(userAgent) ||
           modernTabletRegex.test(userAgent) ||
-          (coarsePointer && hasTouch && isTabletViewport)
+          (hasTouch && (coarsePointer || anyCoarsePointer) && isTabletScreen)
       );
   }
 
