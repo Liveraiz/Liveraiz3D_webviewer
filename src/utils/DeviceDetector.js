@@ -30,6 +30,32 @@ export class DeviceDetector {
       }
   }
 
+  /**
+   * 디버그용: 태블릿 레이아웃(전체화면 버튼 등)을 일반 데스크톱 브라우저에서도
+   * 강제로 미리보기할 수 있도록 ?forceTablet=1 쿼리 파라미터/localStorage를 지원한다.
+   */
+  getForceTablet() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has("forceTablet")) {
+          const value = params.get("forceTablet");
+          const normalized = value === "1" || value === "true";
+
+          try {
+              localStorage.setItem("forceTablet", normalized ? "1" : "0");
+          } catch (error) {
+              console.warn("Failed to persist forceTablet setting", error);
+          }
+
+          return normalized;
+      }
+
+      try {
+          return localStorage.getItem("forceTablet") === "1";
+      } catch (error) {
+          return false;
+      }
+  }
+
   getPointerContext() {
       const hasTouch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
       const coarsePointer =
@@ -48,6 +74,11 @@ export class DeviceDetector {
    */
   isMobile() {
       if (this.getForceDesktop()) {
+          return false;
+      }
+
+      // 태블릿 레이아웃 강제 미리보기 중에는 모바일이 아닌 것으로 취급 (실제 태블릿과 동일한 분류)
+      if (this.getForceTablet()) {
           return false;
       }
 
@@ -79,6 +110,10 @@ export class DeviceDetector {
   isTablet() {
       if (this.getForceDesktop()) {
           return false;
+      }
+
+      if (this.getForceTablet()) {
+          return true;
       }
 
       const userAgent = this.userAgent.toLowerCase();

@@ -36,4 +36,16 @@ contextBridge.exposeInMainWorld('desktop', {
             callback();
         });
     },
+    // Fullscreen control (used by the Fullscreen toggle button on tablet layouts)
+    setFullscreen: (shouldEnable) => {
+        return ipcRenderer.invoke('set-fullscreen', shouldEnable);
+    },
+    isFullscreen: () => {
+        return ipcRenderer.invoke('is-fullscreen');
+    },
+    onFullscreenChange: (callback) => {
+        ipcRenderer.on('fullscreen-changed', (event, isFullscreen) => {
+            callback(isFullscreen);
+        });
+    },
 });

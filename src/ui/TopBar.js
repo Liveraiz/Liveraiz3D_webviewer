@@ -1,6 +1,7 @@
 import { Constants } from "../utils/Constants";
 import FOVController from "../functions/FOVController";
 import { DeviceDetector } from "../utils/DeviceDetector";
+import FullscreenManager from "../utils/FullscreenManager";
 
 export default class TopBar {
     constructor({
@@ -16,7 +17,12 @@ export default class TopBar {
     }) {
         // isMobile이 전달되지 않은 경우 자동 감지 (크롬 개발자 도구 모바일 시뮬레이션 포함)
         this.isMobile = isMobile !== undefined ? isMobile : this.detectMobile();
-        
+        // 전체화면 버튼은 태블릿에서만 노출 (일반 모바일/데스크톱 PC는 불필요)
+        this.isTablet = this.detectTablet();
+        this.fullscreenManager = new FullscreenManager();
+        this.fullscreenButton = null;
+        this._fullscreenNotice = null;
+
         this.isDarkMode = isDarkMode;
         this.viewerState = viewerState;
         this.textPanel = textPanel;
@@ -52,6 +58,11 @@ export default class TopBar {
     // 모바일 감지 메서드 추가 (태블릿은 PC로 분류)
     detectMobile() {
         return new DeviceDetector().isMobile();
+    }
+
+    // 태블릿 감지 메서드 (전체화면 버튼 노출 여부 판단용)
+    detectTablet() {
+        return new DeviceDetector().isTablet();
     }
 
     /**
@@ -359,6 +370,11 @@ export default class TopBar {
         this.applyStyles(topBar);
         document.body.insertBefore(topBar, document.body.firstChild);
 
+        // 전체화면 토글 버튼: 태블릿에서만 화면 우측 하단에 플로팅으로 노출 (일반 모바일/데스크톱 PC는 불필요)
+        if (this.isTablet) {
+            this.fullscreenButton = this.createFullscreenFloatingButton();
+        }
+
         this.updateTheme(this.isDarkMode);
         
         // 초기 상태 설정 - CameraPlayer가 있으면 상태를 확인하여 적용
@@ -511,6 +527,14 @@ export default class TopBar {
         const folderButton = document.querySelector(".folder-load");
         if (folderButton) {
             folderButton.style.color = isDarkMode ? "#e0e0e0" : "#333333";
+        }
+
+        // 전체화면 버튼 아이콘/글래스 배경 테마 업데이트 (현재 전체화면 상태 유지)
+        if (this.fullscreenButton) {
+            const isFullscreenNow =
+                this.fullscreenButton.getAttribute("aria-pressed") === "true";
+            this.fullscreenButton.innerHTML = this.getFullscreenIcon(isFullscreenNow);
+            this.applyFullscreenButtonGlassTheme(this.fullscreenButton);
         }
 
         // 전체 배경색 업데이트 - Constants 대신 하드코딩된 값 사용
@@ -698,6 +722,164 @@ export default class TopBar {
   <path d="M17.05,20.03H2.59c-.92,0-1.67-.75-1.67-1.67V5.64c0-.92.75-1.67,1.67-1.67h14.46c.92,0,1.67.75,1.67,1.67v12.72c0,.92-.75,1.67-1.67,1.67ZM2.59,4.97c-.37,0-.67.3-.67.67v12.72c0,.37.3.67.67.67h14.46c.37,0,.67-.3.67-.67V5.64c0-.37-.3-.67-.67-.67H2.59Z" fill="${color}"/>
   <path d="M21.99,17.68c-.18,0-.37-.05-.54-.14l-3.49-1.98c-.16-.09-.25-.25-.25-.43v-6.24c0-.18.1-.35.25-.43l3.49-1.98c.34-.19.74-.19,1.08,0,.34.2.54.55.54.94v9.19c0,.39-.2.74-.54.94-.17.1-.36.15-.54.15ZM18.72,14.83l3.23,1.84.12-.07V7.41s-.01-.06-.04-.07l-3.32,1.84v5.66Z" fill="${color}"/>
 </svg>`;
+    }
+
+    /**
+     * 전체화면 토글 버튼을 화면 우측 하단 "모서리"를 채우는 쐐기형 플로팅 버튼으로 생성하는 메서드 (태블릿 전용)
+     * 하단 중앙 툴바(불투명 pill)와는 다르게, 화면 우측/하단 가장자리에 완전히 붙어 코너를 채우고
+     * 안쪽(좌상단) 모서리만 둥글게 처리해 "모서리를 당겨 화면을 확장한다"는 느낌을 준다.
+     * 배경 영역은 아이콘 탭 영역에 가깝게 작게 유지한다 (하단 중앙 툴바처럼 큰 패널이 아님).
+     * TopBar의 버튼 행과는 독립적으로 document.body에 고정 배치되어 다른 컨트롤과 겹치지 않는다.
+     * @returns {HTMLButtonElement} 전체화면 버튼 요소
+     */
+    createFullscreenFloatingButton() {
+        const fullscreenButton = document.createElement("button");
+        fullscreenButton.className = "fullscreen-toggle fullscreen-toggle--corner";
+        fullscreenButton.innerHTML = this.getFullscreenIcon(false);
+        fullscreenButton.title = "Toggle Fullscreen";
+        fullscreenButton.setAttribute("aria-label", "Toggle Fullscreen");
+        fullscreenButton.setAttribute("aria-pressed", "false");
+        fullscreenButton.style.cssText = `
+            position: fixed;
+            right: 0;
+            bottom: 0;
+            width: 56px;
+            height: 56px;
+            padding: 0;
+            border: none;
+            border-top-left-radius: 20px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0.95;
+            z-index: 950;
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transition: opacity 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
+        `;
+        this.applyFullscreenButtonGlassTheme(fullscreenButton);
+
+        fullscreenButton.addEventListener("mouseover", () => {
+            fullscreenButton.style.opacity = "1";
+        });
+
+        fullscreenButton.addEventListener("mouseout", () => {
+            fullscreenButton.style.opacity = "0.95";
+        });
+
+        fullscreenButton.addEventListener("click", () => {
+            this.handleFullscreenToggle();
+        });
+
+        this.fullscreenManager.onChange((isFullscreen) => {
+            this.updateFullscreenButtonState(isFullscreen);
+        });
+
+        this.fullscreenManager
+            .queryFullscreen()
+            .then((isFullscreen) => this.updateFullscreenButtonState(isFullscreen))
+            .catch(() => {});
+
+        document.body.appendChild(fullscreenButton);
+
+        return fullscreenButton;
+    }
+
+    /**
+     * 전체화면 버튼의 "모서리를 채우는" glassmorphism 배경을 현재 테마에 맞게 적용하는 메서드
+     * 하단 툴바의 균일한 불투명 pill과 구분되도록, 우측 하단 코너에서 번지는 radial-gradient를 사용한다
+     * @param {HTMLElement} [button] - 대상 버튼 (생략 시 this.fullscreenButton)
+     */
+    applyFullscreenButtonGlassTheme(button = this.fullscreenButton) {
+        if (!button) return;
+        const cornerColor = this.isDarkMode
+            ? "rgba(20,20,20,0.6)"
+            : "rgba(255,255,255,0.85)";
+        const midColor = this.isDarkMode
+            ? "rgba(20,20,20,0.3)"
+            : "rgba(255,255,255,0.45)";
+
+        button.style.background = `radial-gradient(circle at 100% 100%, ${cornerColor} 0%, ${midColor} 60%, transparent 100%)`;
+        button.style.boxShadow = this.isDarkMode
+            ? "-4px -4px 14px rgba(0,0,0,0.22)"
+            : "-4px -4px 14px rgba(0,0,0,0.08)";
+    }
+
+    /**
+     * 전체화면 버튼 클릭을 처리하는 메서드
+     * 전환에 실패하면(iOS Safari 등 미지원 환경) 안내 메시지를 표시한다
+     */
+    async handleFullscreenToggle() {
+        try {
+            await this.fullscreenManager.toggle();
+        } catch (error) {
+            console.warn("[TopBar] 전체화면 전환 실패:", error);
+            this.showFullscreenFallbackNotice();
+        }
+    }
+
+    /**
+     * 전체화면 상태에 따라 버튼의 아이콘/타이틀을 갱신하는 메서드
+     * @param {boolean} isFullscreen - 현재 전체화면 여부
+     */
+    updateFullscreenButtonState(isFullscreen) {
+        if (!this.fullscreenButton) return;
+        this.fullscreenButton.innerHTML = this.getFullscreenIcon(isFullscreen);
+        this.fullscreenButton.title = isFullscreen
+            ? "Exit Fullscreen"
+            : "Toggle Fullscreen";
+        this.fullscreenButton.setAttribute("aria-pressed", String(isFullscreen));
+    }
+
+    /**
+     * 전체화면 전환이 지원되지 않는 환경(예: iOS Safari)에서 보여줄 안내 메시지
+     */
+    showFullscreenFallbackNotice() {
+        if (this._fullscreenNotice) return;
+
+        const notice = document.createElement("div");
+        notice.textContent =
+            "이 브라우저에서는 전체화면 전환이 지원되지 않습니다. iPad의 경우 Safari 공유 메뉴에서 '홈 화면에 추가' 후 실행하면 전체화면으로 표시됩니다.";
+        notice.style.cssText = `
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            max-width: min(420px, calc(100vw - 48px));
+            padding: 12px 16px;
+            background: ${this.isDarkMode ? "rgba(30,30,30,0.95)" : "rgba(255,255,255,0.97)"};
+            color: ${this.isDarkMode ? "#ffffff" : "#1a1a1a"};
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+            font-size: 13px;
+            line-height: 1.5;
+            z-index: 10002;
+            text-align: center;
+        `;
+
+        document.body.appendChild(notice);
+        this._fullscreenNotice = notice;
+
+        setTimeout(() => {
+            notice.remove();
+            this._fullscreenNotice = null;
+        }, 4500);
+    }
+
+    /**
+     * 전체화면 아이콘을 반환하는 메서드
+     * public/icon/fullscreen-dark.svg(다크모드, 흰색) / fullscreen-light.svg(라이트모드, 기본 검정)를 사용한다.
+     * 두 화살표가 사각 테두리 안에서 180도 대칭 구조라 진입/해제 상태에 따른 별도 방향 전환은 필요 없다.
+     * @param {boolean} isFullscreen - 현재 전체화면 여부 (아이콘 모양에는 영향 없음, 추후 확장을 위해 유지)
+     * @returns {string} 아이콘 HTML 문자열
+     */
+    getFullscreenIcon(isFullscreen) {
+        const iconSize = this.isMobile ? "28" : "24";
+        const src = this.isDarkMode
+            ? "/icon/fullscreen-dark.svg"
+            : "/icon/fullscreen-light.svg";
+        return `<img src="${src}" width="${iconSize}" height="${iconSize}" alt="Fullscreen" style="display:block;" />`;
     }
 
     // 파일 업로드 아이콘 SVG 반환 메서드 추가

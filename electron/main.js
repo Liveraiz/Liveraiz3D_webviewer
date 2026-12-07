@@ -125,6 +125,17 @@ function createWindow() {
         debugLog('[IPC] No CLI file path, manual file selection will be used');
     }
 
+    // 네이티브 전체화면 상태 변화(OS 단축키 등으로 변경된 경우 포함)를 렌더러에 알림
+    mainWindow.on('enter-full-screen', () => {
+        debugLog('[Window] Entered fullscreen');
+        mainWindow.webContents.send('fullscreen-changed', true);
+    });
+
+    mainWindow.on('leave-full-screen', () => {
+        debugLog('[Window] Left fullscreen');
+        mainWindow.webContents.send('fullscreen-changed', false);
+    });
+
     // 윈도우 종료 시 정리 로직
     mainWindow.on('closed', () => {
         debugLog('[Window] Window closed - cleaning up resources');
@@ -169,6 +180,17 @@ app.on('window-all-closed', () => {
         debugLog('[App] Starting app.quit()');
         app.quit();
     }
+});
+
+// Handle fullscreen toggle requests from the Fullscreen button in the web viewer (tablet layouts)
+ipcMain.handle('set-fullscreen', (event, shouldEnable) => {
+    if (!mainWindow) return false;
+    mainWindow.setFullScreen(!!shouldEnable);
+    return mainWindow.isFullScreen();
+});
+
+ipcMain.handle('is-fullscreen', () => {
+    return mainWindow ? mainWindow.isFullScreen() : false;
 });
 
 // Handle file path from hospital integration
