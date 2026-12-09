@@ -3,6 +3,7 @@
 import { COLOR, tableColor } from "../utils/color.js";
 import { Constants } from "../utils/Constants.js";
 import { createModelTable } from './ModelTable.js';
+import { isGgoMeshName } from '../utils/lungStructures.js';
 
 const KNOWN_HCC_COLUMNS = [
     "Measure",
@@ -1978,8 +1979,22 @@ export class TableGenerator {
 
     // Lung 테이블 HTML 생성
     _generateLungTableHTML(volumeData, percentData, segmentOrder, totalLungKey, surgeryType) {
+        // 원래 이름으로 판별하여 Total(GGO+nodules)와 margin도 함께 강조합니다.
+        const isLesion = (name) =>
+            isGgoMeshName(name) || /nodules?|margins?/i.test(name);
+
         // 긴 이름 축약 헬퍼 함수
         const abbreviateName = (name) => {
+            // 합계 이름은 짧게 표시하고 호버/탭 툴팁에 원래 이름을 전달합니다.
+            if (/^total\s*\(/i.test(name.trim())) {
+                const fullName = name
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+                return `<button type="button" class="volume-name-trigger" data-full-name="${fullName}" aria-label="${fullName}" aria-expanded="false">Total <span aria-hidden="true">ⓘ</span></button>`;
+            }
             // "nodules_margin_10" → "margin 10"
             // "nodules_margin_20" → "margin 20"
             if (name.includes('_margin_')) {
@@ -2027,11 +2042,45 @@ export class TableGenerator {
             
             .lung-table th {
                 font-weight: bold;
+                overflow-wrap: anywhere;
+            }
+
+            .lung-table .volume-name-trigger {
+                appearance: none;
+                border: 0;
+                background: transparent;
+                color: inherit;
+                font: inherit;
+                padding: 6px 0;
+                min-height: 32px;
+                max-width: 100%;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+
+            .lung-table .volume-name-trigger:focus-visible {
+                outline: 2px solid currentColor;
+                outline-offset: 2px;
+                border-radius: 3px;
+            }
+
+            .lung-table th.lung-structure-name {
+                background-color: #E8E8E8;
+            }
+
+            .lung-table th.lung-lesion-name {
+                background-color: ${this.isDarkMode ? '#29451A' : '#D9FFB0'};
+                color: ${this.isDarkMode ? '#D9FFB0' : '#24410E'};
             }
             
             .lung-table thead th {
                 background-color: ${theme.header};
                 color: ${theme.headerText};
+            }
+
+            .lung-nodule-table thead th {
+                background-color: #A3FF12;
+                color: #1D320A;
             }
             
             .rul { background-color: ${lungColors.RUL}; }
@@ -2051,52 +2100,43 @@ export class TableGenerator {
         </style>
         `;
 
-        let table = style + "<table class='lung-table'>";
-
-        // 헤더
-        table += "<thead><tr>";
-        table += "<th colspan='2' class='surgery-header'>" + surgeryType + "</th>";
-        table += "</tr></thead>";
-
-        table += "<tbody>";
-
-        // 전체 폐 항목(R_Lung, L_Lung)을 제외한 항목들 표시
+        // 각 그룹 안에서는 CSV 순서를 유지하며, 부피/백분율을 재계산하지 않습니다.
         const dataItems = segmentOrder.filter(segment => segment !== totalLungKey);
-        
-        for (let i = 0; i < dataItems.length; i += 2) {
-            const item1 = dataItems[i];
-            const item2 = dataItems[i + 1] || null;
+        const lesionItems = dataItems.filter(isLesion);
+        const lungItems = dataItems.filter(segment => !isLesion(segment));
 
-            // 항목 이름 행 (축약된 이름으로 표시)
-            table += "<tr>";
-            table += `<th style='background-color: #E8E8E8;'>${abbreviateName(item1)}</th>`;
-            if (item2) {
-                table += `<th style='background-color: #E8E8E8;'>${abbreviateName(item2)}</th>`;
-            } else {
-                table += "<th></th>";
+        const renderRows = (items, nameClass) => {
+            let rows = '';
+            for (let i = 0; i < items.length; i += 2) {
+                const pair = items.slice(i, i + 2);
+                const span = pair.length === 1 ? " colspan='2'" : '';
+                rows += '<tr>' + pair.map(item =>
+                    `<th class='${nameClass}'${span}>${abbreviateName(item)}</th>`
+                ).join('') + '</tr>';
+                rows += '<tr>' + pair.map(item =>
+                    `<td class='value'${span}>${this.formatVolume(volumeData[item] || '')}</td>`
+                ).join('') + '</tr>';
+                rows += '<tr>' + pair.map(item =>
+                    `<td class='percent-row'${span}>${this.formatPercent(percentData[item] || '0.00')}</td>`
+                ).join('') + '</tr>';
             }
-            table += "</tr>";
+            return rows;
+        };
 
-            // 부피 행
-            table += "<tr>";
-            table += `<td class='value'>${this.formatVolume(volumeData[item1] || "")}</td>`;
-            if (item2) {
-                table += `<td class='value'>${this.formatVolume(volumeData[item2] || "")}</td>`;
-            } else {
-                table += "<td class='value'></td>";
-            }
-            table += "</tr>";
-
-            // 백분율 행
-            table += "<tr>";
-            table += `<td class='percent-row'>${this.formatPercent(percentData[item1] || "0.00")}</td>`;
-            if (item2) {
-                table += `<td class='percent-row'>${this.formatPercent(percentData[item2] || "0.00")}</td>`;
-            } else {
-                table += "<td class='percent-row'></td>";
-            }
-            table += "</tr>";
+        let table = style;
+        if (lesionItems.length > 0) {
+            table += "<table class='lung-table lung-nodule-table' aria-label='Nodule volumes'>";
+            table += "<thead><tr><th colspan='2' class='surgery-header'>NODULES</th></tr></thead><tbody>";
+            table += renderRows(lesionItems, 'lung-lesion-name');
+            table += '</tbody></table>';
         }
+
+        // 결절 데이터만 있는 경우 빈 폐 실질 표를 만들지 않습니다.
+        if (lungItems.length === 0 && !totalLungKey) return table;
+
+        table += "<table class='lung-table lung-parenchyma-table'>";
+        table += "<thead><tr><th colspan='2' class='surgery-header'>" + surgeryType + "</th></tr></thead><tbody>";
+        table += renderRows(lungItems, 'lung-structure-name');
 
         // 전체 폐 항목 표시 (R_Lung, L_Lung 등)
         if (totalLungKey && volumeData[totalLungKey]) {

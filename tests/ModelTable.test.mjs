@@ -25,6 +25,51 @@ const ldltRemnant = ['LDLT,', 'whole Liver,1146.5 cm³', 'Remnant,ext.LLS',
 const tableRows = html => [...html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs)]
     .map(([, row]) => [...row.matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gs)].map(([, cell]) => cell));
 
+test('lung volumes separate nodules from parenchyma without changing values, percentages or tooltip names', t => {
+    const tables = generator(t);
+    const csv = ['Segment,Volume,Percentage', 'R_Lung,2622.9,100',
+        'RUL,950.4,36.2', 'solid_nodule,1.2,0.05', 'RML,445.7,17',
+        'Total(GGO+nodules),1.8,0.1', 'GGO,0.6,0.02', 'S8a,119.4,4.6'].join('\r\n');
+    for (const dark of [false, true]) {
+        tables.setTheme(dark);
+        for (const html of [tables.createLungTable(csv), createModelTable(tables, csv, { case: 'LUNG' }).html]) {
+            const rendered = [...html.matchAll(/<table\b[^>]*>.*?<\/table>/gs)].map(match => match[0]);
+            assert.equal(rendered.length, 2);
+            const [nodules, lung] = rendered;
+            assert.match(nodules, /lung-nodule-table/);
+            assert.match(nodules, /data-full-name="Total\(GGO\+nodules\)"/);
+            assert.match(nodules, /class="volume-name-trigger"/);
+            assert.deepEqual(tableRows(nodules).map(row => row.map(cell => cell.replace(/<[^>]*>/g, ''))), [
+                ['NODULES'], ['solid nodule', 'Total ⓘ'], ['1.2cm³', '1.8cm³'], ['0.05%', '0.1%'],
+                ['GGO'], ['0.6cm³'], ['0.02%'],
+            ]);
+            assert.match(nodules, /class='lung-lesion-name' colspan='2'>GGO/);
+            assert.deepEqual(tableRows(lung).slice(1), [
+                ['RUL', 'RML'], ['950.4cm³', '445.7cm³'], ['36.2%', '17%'],
+                ['S8a'], ['119.4cm³'], ['4.6%'], ['R_Lung'], ['2622.9cm³'], ['100%'],
+            ]);
+            assert.doesNotMatch(lung, /solid nodule|GGO|volume-name-trigger/);
+        }
+    }
+});
+
+test('lung grouping omits empty tables and includes numbered GGO, GGN, spicule and margin aliases', t => {
+    const tables = generator(t);
+    const names = ['NODULES_1', 'nodules_margin_10', 'GGO2', 'GGN_1', 'spicule', 'margin 20'];
+    const lesions = tables.createLungTable(['Segment,Volume,Percentage',
+        ...names.map(name => `${name},2,0.2`)].join('\r\n'));
+    assert.equal((lesions.match(/<table\b/g) || []).length, 1);
+    assert.match(lesions, /lung-nodule-table/);
+    assert.doesNotMatch(lesions, /<table[^>]*lung-parenchyma-table/);
+    assert.equal(tableRows(lesions).flat().filter(cell => cell === '2.0cm³').length, names.length);
+
+    const lung = tables.createLungTable('Segment,Volume\r\nL_Lung,1000\r\nLUL,600\r\nLLL,400');
+    assert.equal((lung.match(/<table\b/g) || []).length, 1);
+    assert.doesNotMatch(lung, /<table[^>]*lung-nodule-table/);
+    assert.deepEqual(tableRows(lung), [['LUNG'], ['LUL', 'LLL'], ['600.0cm³', '400.0cm³'],
+        ['60.00%', '40.00%'], ['L_Lung'], ['1000.0cm³']]);
+});
+
 test('LDLT RL preserves Remnant/ext.LLS labels, values and GRWR alignment with an empty patient name', t => {
     const tables = generator(t);
     for (const dark of [false, true]) {

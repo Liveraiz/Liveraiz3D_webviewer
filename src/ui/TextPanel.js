@@ -1,4 +1,5 @@
 import { DeviceDetector } from "../utils/DeviceDetector";
+import { setupVolumeNameTooltips } from "./VolumeNameTooltip.js";
 
 export default class TextPanel {
   /**
@@ -387,6 +388,8 @@ export default class TextPanel {
    * 콘텐츠 영역 초기화 함수
    */
   clearContent() {
+    this.cleanupNameTooltips?.();
+    this.cleanupNameTooltips = null;
     while (this.contentContainer.firstChild) {
       this.contentContainer.removeChild(this.contentContainer.firstChild);
     }
@@ -413,6 +416,8 @@ export default class TextPanel {
    */
   togglePanel() {
     if (this.isTransitioning && !this.themeTransitionTimeout) return;
+
+    this.contentContainer.dispatchEvent(new Event("dismiss-volume-tooltip"));
 
     this.isTransitioning = true;
     this.isOpen = !this.isOpen;
@@ -463,6 +468,7 @@ export default class TextPanel {
    * 부드럽게 닫습니다.
    */
   close() {
+    this.contentContainer.dispatchEvent(new Event("dismiss-volume-tooltip"));
     if (this.isOpen) {
       this.isOpen = false;
 
@@ -530,6 +536,7 @@ export default class TextPanel {
       contentDiv.innerHTML = text;
 
       this.contentContainer.appendChild(contentDiv);
+      this.cleanupNameTooltips = setupVolumeNameTooltips(this.contentContainer);
     } else {
       // 일반 텍스트인 경우
       this.showContent(text);
