@@ -179,6 +179,73 @@ test('project procedure keys select compatible legacy layouts with full purpose 
     assert.match(ccc.html, /0\.5%/);
 });
 
+test('HCC without Cancer keeps its layout and all remaining measurements for manifest and local models', t => {
+    const tables = generator(t);
+    const rows = parseTableCsv(horizontalLiver).map(row => row.slice(0, -1));
+    const expected = tableRows(createModelTable(tables, horizontalLiver, { case: 'LIVER_RESECTION' }).html);
+    expected[expected.length - 2][0] = '0cm³';
+    expected[expected.length - 1][0] = '0.00%';
+    const { models } = normalizeViewerManifest({ models: [
+        { modelId: 1, case: 'LIVER_RESECTION', name: 'HCC', glbUrl: 'model.glb', tableUrl: 'volumes.csv' },
+    ] });
+    for (const separator of [',', '\t']) {
+        for (const newline of ['\n', '\r\n']) {
+            const csv = '\uFEFF' + rows.map(row => row.join(separator)).join(newline);
+            for (const model of [models[0], { case: 'HCC', name: 'HCC' }, { fileName: 'HCC.csv' }]) {
+                const { html, method } = createModelTable(tables, csv, model);
+                assert.equal(method, 'createHCCTable');
+                assert.deepEqual(tableRows(html).slice(1), expected.slice(1));
+            }
+        }
+    }
+});
+
+test('HCC blank Cancer values become zero while spleen, extra segments and supplied Cancer values survive', t => {
+    const tables = generator(t);
+    for (const [volume, percent, expectedVolume, expectedPercent] of [
+        ['', '', '0.0cm³', '0%'], ['', '0.2', '0.0cm³', '0.2%'],
+        ['2.5', '', '2.5cm³', '0%'], ['2.5', '0.2', '2.5cm³', '0.2%'],
+    ]) {
+        const rows = parseTableCsv(horizontalLiver);
+        rows[1][9] = volume;
+        rows[2][9] = percent;
+        const csv = rows.map((row, index) => [...row, ...[
+            ['Spleen', 'S8'], ['120', '85'], ['9.72', '6.89'],
+        ][index]].join(',')).join('\n');
+        for (const caseType of ['LIVER_RESECTION', 'HCC']) {
+            const { html, method } = createModelTable(tables, csv, { case: caseType });
+            assert.equal(method, 'createHCCTable');
+            const mainRows = tableRows(html.match(/<table class='hcc-table'>.*?<\/table>/s)[0]);
+            assert.deepEqual(mainRows.slice(-3), [['Cancer', 'Spigelian'],
+                [expectedVolume, '10.0cm³'], [expectedPercent, '0.81%']]);
+            for (const value of ['Spleen Volume', '120.0cm³', 'S8', '85.0cm³', '6.89%']) assert.ok(html.includes(value), value);
+        }
+    }
+});
+
+test('optional Cancer does not hide malformed values or missing liver measurements', t => {
+    const tables = generator(t);
+    for (const csv of [
+        horizontalLiver.replace(',2.5\n', ',unknown\n'),
+        horizontalLiver.replace(',1234.5,', ',,'),
+        parseTableCsv(horizontalLiver).map(row => row.filter((_, index) => index !== 1 && index !== 9).join(',')).join('\n'),
+        horizontalLiver.replace(',0.81,0.2', ',0.81'),
+    ]) assert.equal(createModelTable(tables, csv, { case: 'LIVER_RESECTION' }).method, 'generic');
+});
+
+test('section-split CCC without Cancer still uses the HCC layout with zero Cancer', t => {
+    const tables = generator(t);
+    const csv = parseTableCsv(horizontalLiver).map((row, index) =>
+        [...row.slice(0, -1), ['Spleen', '120', '9.72'][index]].join(',')).join('\n');
+    for (const caseType of ['CCC', 'BILIARY_RESECTION']) {
+        const { html, method } = createModelTable(tables, csv, { case: caseType });
+        assert.equal(method, 'createHCCTable');
+        assert.match(html, /Spleen Volume/);
+        assert.match(html, /120.0cm³/);
+        assert.deepEqual(tableRows(html).slice(11, 14), [['Cancer', 'Spigelian'], ['0cm³', '10.0cm³'], ['0.00%', '0.81%']]);
+    }
+});
+
 test('CCC cyst values are shown when the CSV spells cyst with different capitalization', t => {
     const tables = generator(t);
     for (const spelling of ['cyst', 'Cyst', 'CYST']) {

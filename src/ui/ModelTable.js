@@ -6,6 +6,7 @@ const PROJECT_LAYOUTS = {
     NEPHRECTOMY: { method: 'createKTTable', title: 'Neph' },
 };
 const HCC_SEGMENTS = ['Whole Liver', 'Rt.lobe', 'Lt.lobe', 'RAS', 'RPS', 'LLS', 'LMS', 'Spigelian', 'Cancer'];
+const HCC_REQUIRED_SEGMENTS = HCC_SEGMENTS.filter(name => name !== 'Cancer');
 const CCC_SEGMENTS = ['Spleen'];
 // Not every CCC case has a cyst or an explicit Whole Liver column; when present they fill their own slot.
 const CCC_OPTIONAL_SEGMENTS = ['cyst', 'Whole Liver'];
@@ -37,6 +38,14 @@ function horizontalMeasurements(rows, required, allowed = null) {
     return rows.slice(1).every(row => row.length === headers.length && row.slice(1).every(numeric));
 }
 
+/** Cancer may be absent or blank; the HCC renderer already displays these values as zero. */
+function supportsHccLayout(rows, allowed = null) {
+    const cancerIndex = rows[0].indexOf('Cancer');
+    const measurements = rows.map((row, rowIndex) => rowIndex === 0 ? row : row.map((value, index) =>
+        index === cancerIndex && value === '' ? '0' : value));
+    return horizontalMeasurements(measurements, HCC_REQUIRED_SEGMENTS, allowed);
+}
+
 function verticalMeasurements(rows) {
     const headers = rows[0];
     const names = rows.slice(1).map(row => row[0]);
@@ -58,7 +67,7 @@ function supportsCccLayout(rows) {
 
 /** Only opt into fixed clinical layouts when they can actually consume every provided value. */
 function supportsProjectLayout(type, rows) {
-    if (type === 'LIVER_RESECTION') return horizontalMeasurements(rows, HCC_SEGMENTS);
+    if (type === 'LIVER_RESECTION') return supportsHccLayout(rows);
     if (type === 'BILIARY_RESECTION') return supportsCccLayout(rows);
     if (type === 'NEPHRECTOMY' || type === 'RCC') {
         const hasTumorPair = type === 'RCC' && rows.length === 13;
@@ -146,7 +155,7 @@ export function createModelTable(generator, csvData, model = {}, folderPath = ''
     }
     // Section-split CCC cases with nothing beyond the HCC columns and Spleen read best as the Liver Resection table.
     let hccTitle = null;
-    if (method === 'createCCCTable' && horizontalMeasurements(trimmedRows, HCC_SEGMENTS, [...HCC_SEGMENTS, 'Spleen'])) {
+    if (method === 'createCCCTable' && supportsHccLayout(trimmedRows, [...HCC_SEGMENTS, 'Spleen'])) {
         method = 'createHCCTable';
         hccTitle = PROJECT_LAYOUTS.LIVER_RESECTION.title;
     }
