@@ -16,6 +16,7 @@ import {
 } from "../utils/Constants.js";
 import { compareLungMeshes, getLungCategory, isGgoMeshName, isLungModel, isNoduleMarginMeshName, getNoduleMarginValue, LUNG_CATEGORY_ORDER } from '../utils/lungStructures.js';
 import { isHccMaterialMesh } from '../materials/HccMaterial.js';
+import { MyomectomyFocus, supportsMyomectomyFocus } from '../utils/myomectomyFocus.js';
 
 function getOpacityState(opacity) {
     if (opacity >= 0.9) return 0;
@@ -110,6 +111,7 @@ export class ObjectListPanel {
         // 서랍형(접기/펼치기) 섹션(카테고리/그룹)의 펼침 상태 저장용 Map
         // key: 섹션 id (예: "category:lobes", "group:Volumes"), value: boolean
         this.sectionExpandedState = new Map();
+        this.myomectomyFocus = new MyomectomyFocus();
     }
 
     _ensureMaterialRenderBase(material) {
@@ -701,6 +703,7 @@ export class ObjectListPanel {
 
         // 탭 필터용: 마지막으로 받은 mesh 목록 저장, 활성 탭은 최초 1회만 기본값 지정
         this._lastMeshListForTabs = meshes;
+        this.isMyomectomyList = supportsMyomectomyFocus(this.liverViewer?.toolbar?.currentLoadedModel || '', meshes);
         if (this.activeCategoryTab === undefined) {
             this.activeCategoryTab = "all";
         }
@@ -884,6 +887,7 @@ export class ObjectListPanel {
 
         // 전체 토글 버튼 추가
         this.addToggleAllButton();
+        if (this.isMyomectomyList) this.addMyomectomyFocusButton();
 
         // 카테고리 탭 바 추가 (Lobes/Arteries/Veins/Bronchus/Right/Left 중 실제로 존재하는 것만)
         const presentCategories = [];
@@ -1953,6 +1957,37 @@ export class ObjectListPanel {
         });
     }
 
+    addMyomectomyFocusButton() {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'myomectomy-focus-button';
+        const active = this.myomectomyFocus.active;
+        button.textContent = active ? 'Restore Previous View' : 'Myomectomy Focus';
+        button.title = active ? 'Restore previous visibility and opacity' : 'Show only ovaries, uterus and masses';
+        button.setAttribute('aria-pressed', String(active));
+        Object.assign(button.style, {
+            width: '100%', padding: '10px 8px', marginBottom: '15px',
+            border: 'none', borderRadius: '5px', cursor: 'pointer',
+            backgroundColor: Constants.COLORS.PRIMARY_ACCENT, color: '#ffffff',
+            fontSize: '13px', fontWeight: '600',
+        });
+        button.addEventListener('click', () => {
+            const meshes = this._lastMeshListForTabs || [];
+            if (this.myomectomyFocus.active) this.myomectomyFocus.restore();
+            else {
+                const sceneMeshes = [];
+                this.liverViewer?.scene?.traverse(object => {
+                    if (object.isMesh) sceneMeshes.push(object);
+                });
+                this.myomectomyFocus.enable(sceneMeshes.length ? sceneMeshes : meshes);
+            }
+            this.updateObjectList(meshes);
+            this.liverViewer?.requestRender?.();
+            this.contentContainer.querySelector('.myomectomy-focus-button')?.focus();
+        });
+        this.contentContainer.appendChild(button);
+    }
+
     // 전체 메쉬 토글 버튼 추가 메서드
     addToggleAllButton() {
         const toggleAllContainer = document.createElement("div");
@@ -2264,6 +2299,8 @@ export class ObjectListPanel {
     }
 
     clearList() {
+        this.myomectomyFocus.restore();
+        this.isMyomectomyList = false;
         this.contentContainer.style.paddingBottom = '20px';
         this._lastMeshListForTabs = [];
         this.activeCategoryTab = 'all';
