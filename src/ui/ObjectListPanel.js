@@ -17,6 +17,7 @@ import {
 import { compareLungMeshes, getLungCategory, isGgoMeshName, isLungModel, isNoduleMarginMeshName, getNoduleMarginValue, LUNG_CATEGORY_ORDER } from '../utils/lungStructures.js';
 import { isHccMaterialMesh } from '../materials/HccMaterial.js';
 import { MyomectomyFocus, supportsMyomectomyFocus } from '../utils/myomectomyFocus.js';
+import { isMassMeshName } from '../utils/massNames.js';
 
 function getOpacityState(opacity) {
     if (opacity >= 0.9) return 0;
@@ -735,6 +736,7 @@ export class ObjectListPanel {
         const rightMeshes = [];
         const leftMeshes = [];
         const superiorRectalMeshes = [];
+        const massMeshes = [];
         const otherMeshes = [];
 
         meshes
@@ -763,7 +765,9 @@ export class ObjectListPanel {
                     }
                 });
                 // vol이 포함된 메시는 별도로 저장
-                if (lowerName.includes("vol")) {
+                if (isMassMeshName(mesh.name)) {
+                    massMeshes.push(mesh);
+                } else if (lowerName.includes("vol")) {
                     volMeshes.push(mesh);
                     console.log(`[Vol] ${mesh.name}`);
                 } else if (mesh.name === "TME_plane_L" || mesh.name === "TME_plane_R") {
@@ -786,6 +790,13 @@ export class ObjectListPanel {
                 }
             });
 
+        if (massMeshes.length > 0) {
+            hierarchyMap.set('Masses', {
+                mesh: null, parent: null, children: [], level: 0,
+                isCustomGroup: true, groupMeshes: massMeshes, groupType: 'mass',
+            });
+            massMeshes.forEach(mesh => this.objects.set(mesh.name, mesh));
+        }
         // _R 그룹 추가
         if (rightMeshes.length > 0) {
             hierarchyMap.set("Right Group", {
@@ -927,6 +938,7 @@ export class ObjectListPanel {
                     if (info.groupType === "right") return "Right Group";
                     if (info.groupType === "left") return "Left Group";
                     if (info.groupType === "superiorRectal") return "Superior Rectal";
+                    if (info.groupType === "mass") return "Masses";
                     if (info.mesh) return info.mesh.name;
                     if (info.isVolumeGroup) return "Volumes";
                     return "";
@@ -954,7 +966,7 @@ export class ObjectListPanel {
 
         // 서랍형 그룹(Volumes/Right Group/Left Group/Superior Rectal) 펼침 상태 관리용
         const isMobileView = Boolean(this.liverViewer?.toolbar?.isMobile);
-        const groupSectionIds = ['group:Volumes', 'group:Right Group', 'group:Left Group', 'group:Superior Rectal'];
+        const groupSectionIds = ['group:Volumes', 'group:Right Group', 'group:Left Group', 'group:Superior Rectal', 'group:Masses'];
 
         // 계층 구조에 따라 렌더링
         const renderHierarchy = (info, level = 0) => {
@@ -1019,10 +1031,13 @@ export class ObjectListPanel {
                 } else if (info.groupType === "superiorRectal") {
                     groupName = "Superior Rectal";
                     groupColor = "#c766ffff";
+                } else if (info.groupType === "mass") {
+                    groupName = "Masses";
+                    groupColor = "#E58D9F";
                 }
 
                 const sectionId = `group:${groupName}`;
-                const expanded = this.isSectionExpanded(sectionId, !isMobileView);
+                const expanded = this.isSectionExpanded(sectionId, info.groupType === 'mass' ? false : !isMobileView);
                 const groupRow = this.createControlRow({
                     name: groupName,
                     id: groupName,
@@ -1335,11 +1350,13 @@ export class ObjectListPanel {
             material: mesh.material,
             level,
             parent: parentName,
+            sourceName: mesh.userData?.name,
         });
     }
 
     createControlRow({
         name,
+        sourceName,
         id,
         color,
         visible,
@@ -1440,7 +1457,11 @@ export class ObjectListPanel {
         // Label 스타일 수정
         const label = document.createElement("span");
         // Superior → Sup 약어 처리
-        let displayName = name.replace(/_/g, " ");
+        // GLTFLoader strips periods from mesh.name but keeps the original node name in userData.name.
+        const originalDisplayName = parent === 'Masses' && typeof sourceName === 'string' && sourceName.trim()
+            ? sourceName : name;
+        let displayName = originalDisplayName.replace(/_/g, " ");
+        if (parent === 'Masses') displayName = displayName.replace(/^mass[\s_-]*(?=\d)/i, '');
         displayName = displayName.replace(/Superior/gi, "Sup");
         displayName = ObjectListPanel.restoreMissingDecimalInMm(displayName);
         // nodule margin 메시는 이름이 길어 패널에서 잘려 수치를 구분하기 어려우므로 "Margin 20"처럼 축약 표시
@@ -1448,10 +1469,11 @@ export class ObjectListPanel {
         if (noduleMarginValue !== null) {
             displayName = `Margin ${noduleMarginValue}`;
         }
-        label.textContent = displayName;
+        label.textContent = name === 'Masses' && arguments[0]?.isCustomGroup
+            ? `${displayName} · ${arguments[0].groupMeshes.length}` : displayName;
         // 툴팁 추가 - 전체 이름 표시
         // 툴팁도 동일하게 약어 처리
-        let displayTitle = name.replace(/_/g, " ");
+        let displayTitle = originalDisplayName.replace(/_/g, " ");
         displayTitle = displayTitle.replace(/Superior/gi, "Sup");
         displayTitle = ObjectListPanel.restoreMissingDecimalInMm(displayTitle);
         label.title = displayTitle;
@@ -1553,6 +1575,19 @@ export class ObjectListPanel {
         // 외부(예: nodule margin 배타 처리)에서 이 row의 visibility를 닫힌 클로저 상태까지
         // 일관되게 갱신할 수 있도록 row에 노출
         row.setVisibility = applySingleVisibility;
+        row.syncVisibility = next => { visible = next; };
+        if (name === 'Masses' && arguments[0]?.isCustomGroup) {
+            const members = arguments[0].groupMeshes;
+            row.syncGroupVisibility = () => {
+                visible = members.some(mesh => mesh.visible);
+                toggleButton.innerHTML = this.getVisibilityIcon(visible);
+                toggleButton.style.opacity = visible ? '1' : '0.5';
+                label.style.opacity = visible ? '1' : '0.5';
+                toggleButton.title = visible ? 'Hide all masses' : 'Show all masses';
+                toggleButton.setAttribute('aria-label', toggleButton.title);
+            };
+            row.syncGroupVisibility();
+        }
 
         toggleButton.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -2830,6 +2865,7 @@ export class ObjectListPanel {
             `[data-mesh-id="${meshId}"]`
         );
         if (row) {
+            row.syncVisibility?.(visible);
             // visibility 버튼 찾기
             const buttons = row.querySelectorAll("button");
             const visibilityButton = Array.from(buttons).find((button) =>
@@ -2848,6 +2884,7 @@ export class ObjectListPanel {
                 label.style.opacity = visible ? "1" : "0.5";
             }
         }
+        this.contentContainer.querySelector('[data-mesh-id="Masses"]')?.syncGroupVisibility?.();
     }
 
     // MeshTooltip 설정 메서드 추가

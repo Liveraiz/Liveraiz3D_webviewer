@@ -1,7 +1,7 @@
 // ui/MeshLabelManager.js
 import * as THREE from 'three';
-import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer';
-import { MASS_KEYWORDS } from '../utils/Constants';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { getMassLabelNumber } from '../utils/massNames.js';
 
 /**
  * 메시 라벨 매니저
@@ -23,24 +23,16 @@ export class MeshLabelManager {
      * @returns {CSS2DObject|null} - 생성된 라벨 객체
      */
     addLabelToMesh(mesh) {
-        // mass 관련 키워드 체크
-        const isMassRelated = MASS_KEYWORDS.some((keyword) =>
-            mesh.name.toLowerCase().includes(keyword.toLowerCase())
-        );
+        // 위치/크기 설명이 붙어 있어도 병변 번호를 먼저 추출한다.
+        const number = getMassLabelNumber(mesh.name);
         
-        if (!isMassRelated) return null;
-
-        // mass_1, tumor_2, mass1, tumor2 패턴 체크 (숫자로 끝나는 메시)
-        const numberMatch = mesh.name.match(/.+?_?(\d+)$/);
-        if (!numberMatch) return null;
+        if (number === null) return null;
 
         // hat 메시는 라벨 표시 제외
         if (mesh.name.toLowerCase().includes('hat')) {
             return null;
         }
 
-        const number = numberMatch[1];
-        
         // 메시의 색상 추출
         let meshColor = '#000000';
         if (mesh.material) {
@@ -206,14 +198,9 @@ export class MeshLabelManager {
         console.log("[MeshLabelManager] Initializing labels from scene...");
         this.clearAllLabels();
         this.scene.traverse((obj) => {
-            if (obj.isMesh && obj.name.match(/.+?_?\d+$/)) {
+            if (obj.isMesh) {
                 // mass 관련 메시인지 체크
-                const isMassRelated = MASS_KEYWORDS.some((keyword) =>
-                    obj.name.toLowerCase().includes(keyword.toLowerCase())
-                );
-                if (isMassRelated) {
-                    this.addLabelToMesh(obj);
-                }
+                this.addLabelToMesh(obj);
             }
         });
         console.log(`[MeshLabelManager] Initialization complete. Total labels: ${this.labels.size}`);
