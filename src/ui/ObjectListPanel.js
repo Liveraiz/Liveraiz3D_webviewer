@@ -1968,7 +1968,7 @@ export class ObjectListPanel {
         Object.assign(button.style, {
             width: '100%', padding: '10px 8px', marginBottom: '15px',
             border: 'none', borderRadius: '5px', cursor: 'pointer',
-            backgroundColor: Constants.COLORS.PRIMARY_ACCENT, color: '#ffffff',
+            backgroundColor: active ? '#F3C6D3' : '#FCE4EC', color: '#3C1053',
             fontSize: '13px', fontWeight: '600',
         });
         button.addEventListener('click', () => {
