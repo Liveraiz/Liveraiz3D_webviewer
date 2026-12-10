@@ -28,7 +28,7 @@ export function getLungMeshCategory(name = '') {
     if (/bronch|airway|trachea|\bb\d+[a-c]?\b/.test(text)) return 'bronchus';
     if (/arter(?:y|ies)|\ba\d+[a-c]?\b/.test(text)) return 'arteries';
     if (/veins?|\bv\d+[a-c]?\b/.test(text)) return 'veins';
-    if (/\b(?:rul|rml|rll|lul|lll|s(?:10|[1-9])+[a-c]?)\b|lobes?|seg|remnant|preserved|target|^(?:t )?(?:(?:left|right|whole) )?lungs?$/.test(text)) return 'lobes';
+    if (/\b(?:rul|rml|rll|lul|lll|s(?:10|[1-9])+[a-c]?)\b|lobes?|accessory|seg|remnant|preserved|target|^(?:t )?(?:(?:left|right|whole) )?lungs?$/.test(text)) return 'lobes';
     return 'other';
 }
 
