@@ -125,8 +125,7 @@ export function createModelTable(generator, csvData, model = {}, folderPath = ''
     const projectLayout = PROJECT_LAYOUTS[type] || (type === 'RCC' ? PROJECT_LAYOUTS.NEPHRECTOMY : undefined);
     const title = projectLayout?.title || (type === 'DDLT' ? 'Deceased Donor Liver Transplantation' : type || 'Model data');
     const rows = parseTableCsv(source.text);
-    // Existing parsers split cells naively. Preserve quoted delimiters/newlines and arbitrary names in a safe generic table.
-    if (!rows?.length || rows.some(row => row.some(cell => /[,\t\r\n"]/.test(cell)))) return generic(title);
+    if (!rows?.length) return generic(title);
     const trimmedRows = rows.filter(row => row.some(cell => cell.trim())).map(row => row.map(cell => cell.trim()));
     if (!trimmedRows.length) return generic(title);
     let method;
@@ -153,6 +152,8 @@ export function createModelTable(generator, csvData, model = {}, folderPath = ''
         if (trimmedRows[0].length === 2 && /segment/i.test(trimmedRows[0][0]) && /volume/i.test(trimmedRows[0][1])
             && !['createLungTable', 'createOtherTable'].includes(method)) return generic(title);
     }
+    // Lung tables parse quoted cells themselves; legacy parsers still split cells naively.
+    if (method !== 'createLungTable' && rows.some(row => row.some(cell => /[,\t\r\n"]/.test(cell)))) return generic(title);
     // Section-split CCC cases with nothing beyond the HCC columns and Spleen read best as the Liver Resection table.
     let hccTitle = null;
     if (method === 'createCCCTable' && supportsHccLayout(trimmedRows, [...HCC_SEGMENTS, 'Spleen'])) {
@@ -165,5 +166,5 @@ export function createModelTable(generator, csvData, model = {}, folderPath = ''
         return method === 'createHCCTable' && rowIndex === 0 ? cell : escapeTableText(cell);
     }).join(',')).join('\r\n');
     const displayTitle = hccTitle || (!projectLayout && (method === 'createHCCTable' || normalizedName.includes('CUSTOM')) ? name || title : title);
-    return { html: generator[method](legacyCsv, escapeTableText(displayTitle)), surgeryType: type, method };
+    return { html: generator[method](method === 'createLungTable' ? source.text : legacyCsv, escapeTableText(displayTitle)), surgeryType: type, method };
 }

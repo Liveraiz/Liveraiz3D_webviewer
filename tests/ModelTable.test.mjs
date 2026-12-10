@@ -70,6 +70,47 @@ test('lung grouping omits empty tables and includes numbered GGO, GGN, spicule a
         ['60.00%', '40.00%'], ['L_Lung'], ['1000.0cm³']]);
 });
 
+test('lung CSV with comma-separated segment names keeps Accessory in the lung layout', t => {
+    const tables = generator(t);
+    const rows = ['Segment,Volume [cm3],% of L_Lung', 'LUL,1594.3,60.8', 'LLL,1025.9,39.2',
+        'Total(GGO+solid),0.4,0.0', 'GGO,4.4,0.2', 'L_Lung,2620.2,100.0',
+        '"S1,2",501.6,19.1', 'S3,608.3,23.2', '"S4,5",363.7,13.9', 'Accessory,120.7,4.6'];
+    for (const dark of [false, true]) {
+        tables.setTheme(dark);
+        for (const newline of ['\n', '\r\n']) {
+            const csv = rows.join(newline);
+            const routed = createModelTable(tables, csv, { case: 'LUNG' });
+            assert.equal(routed.method, 'createLungTable');
+            for (const html of [tables.createLungTable(csv), routed.html, tables.autoCreateTable(csv, 'L_LUNG.csv').html]) {
+                assert.doesNotMatch(html, /csv-data-table/);
+                const [nodules, lung] = [...html.matchAll(/<table\b[^>]*>.*?<\/table>/gs)].map(match => match[0]);
+                assert.match(nodules, /lung-nodule-table/);
+                assert.match(nodules, /data-full-name="Total\(GGO\+solid\)"/);
+                assert.doesNotMatch(nodules, /Accessory/);
+                assert.deepEqual(tableRows(lung), [
+                    ['LUNG'], ['LUL', 'LLL'], ['1594.3cm³', '1025.9cm³'], ['60.8%', '39.2%'],
+                    ['S1,2', 'S3'], ['501.6cm³', '608.3cm³'], ['19.1%', '23.2%'],
+                    ['S4,5', 'Accessory'], ['363.7cm³', '120.7cm³'], ['13.9%', '4.6%'],
+                    ['L_Lung'], ['2620.2cm³'], ['100.0%'],
+                ]);
+            }
+        }
+    }
+});
+
+test('quoted lung names remain escaped and malformed CSV retains its original data', t => {
+    const tables = generator(t);
+    const csv = 'Segment,Volume,Percentage\n"Accessory, ""extra"" <img src=x> & region",120.7,4.6';
+    for (const html of [tables.createLungTable(csv), createModelTable(tables, csv, { case: 'LUNG' }).html]) {
+        assert.match(html, /Accessory, &quot;extra&quot; &lt;img src=x&gt; &amp; region/);
+        assert.doesNotMatch(html, /<img|&amp;quot;|&amp;lt;/);
+        assert.match(html, /120\.7cm³/);
+    }
+    const malformed = 'Segment,Volume\n"Accessory,120.7';
+    assert.match(tables.createLungTable(malformed), /<pre /);
+    assert.equal(createModelTable(tables, malformed, { case: 'LUNG' }).method, 'generic');
+});
+
 test('LDLT RL preserves Remnant/ext.LLS labels, values and GRWR alignment with an empty patient name', t => {
     const tables = generator(t);
     for (const dark of [false, true]) {

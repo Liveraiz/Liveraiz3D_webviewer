@@ -67,8 +67,8 @@ export function createGenericCsvTable(csvData, title = 'Model data', isDarkMode 
     const columns = rows.reduce((width, row) => Math.max(width, row.length), 0);
     const cells = (row, tag) => Array.from({ length: columns }, (_, index) => `<${tag}>${escapeTableText(row[index])}</${tag}>`).join('');
     return `<style>
-        .csv-data-table { width:100%; border-collapse:collapse; margin:16px 0; color:${isDarkMode ? '#eee' : '#222'}; }
+        .csv-data-table { width:100%; table-layout:auto; border-collapse:collapse; margin:16px 0; font-size:13px; color:${isDarkMode ? '#eee' : '#222'}; }
         .csv-data-table caption { font-weight:bold; text-align:left; padding:8px 0; }
-        .csv-data-table th,.csv-data-table td { border:1px solid ${isDarkMode ? '#555' : '#ddd'}; padding:8px; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .csv-data-table th,.csv-data-table td { border:1px solid ${isDarkMode ? '#555' : '#ddd'}; padding:6px 4px; text-align:left; white-space:pre-wrap; word-break:normal; overflow-wrap:normal; }
     </style><table class="csv-data-table">${heading}<thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${rows.slice(1).map(row => `<tr>${cells(row, 'td')}</tr>`).join('')}</tbody></table>`;
 }

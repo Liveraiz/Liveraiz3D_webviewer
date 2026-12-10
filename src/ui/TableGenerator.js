@@ -3,6 +3,7 @@
 import { COLOR, tableColor } from "../utils/color.js";
 import { Constants } from "../utils/Constants.js";
 import { createModelTable } from './ModelTable.js';
+import { createGenericCsvTable, escapeTableText, parseTableCsv } from './CsvTable.js';
 import { isGgoMeshName } from '../utils/lungStructures.js';
 
 const KNOWN_HCC_COLUMNS = [
@@ -1877,12 +1878,13 @@ export class TableGenerator {
     createLungTable(csvData, surgeryType = "LUNG") {
         console.log("Creating Lung table with data:", csvData);
 
-        var rows = csvData.replaceAll('"', "").split("\r\n");
-        rows = rows.filter((row) => row.trim() !== "");
+        const rows = parseTableCsv(csvData);
+        if (!rows) return createGenericCsvTable(csvData, surgeryType, this.isDarkMode);
+        // Preserve names such as "S1,2" and escape cells only after parsing the CSV.
+        const parsedRows = rows.filter(row => row.some(cell => cell.trim()))
+            .map(row => row.map(cell => escapeTableText(cell.trim())));
+        if (parsedRows.length === 0) return "<p>데이터가 없습니다.</p>";
 
-        if (rows.length === 0) return "<p>데이터가 없습니다.</p>";
-
-        var parsedRows = rows.map((row) => row.split(","));
         var headers = parsedRows[0];
 
         var volumeData = {};
@@ -2026,23 +2028,29 @@ export class TableGenerator {
                 width: 100%;
                 max-width: 600px;
                 font-family: Arial, sans-serif;
+                font-size: 13px;
                 margin: 20px 0;
                 box-shadow: ${theme.boxShadow};
                 color: ${theme.textColor};
-                table-layout: fixed;
+                table-layout: auto;
             }
             
             .lung-table th, 
             .lung-table td {
                 border: 1px solid ${theme.tableBorder};
-                padding: 8px;
+                padding: 6px 4px;
                 text-align: center;
                 width: 50%;
+                word-break: normal;
+                overflow-wrap: normal;
             }
             
             .lung-table th {
                 font-weight: bold;
-                overflow-wrap: anywhere;
+            }
+
+            .lung-table td {
+                white-space: nowrap;
             }
 
             .lung-table .volume-name-trigger {
