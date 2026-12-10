@@ -25,7 +25,7 @@ const ldltRemnant = ['LDLT,', 'whole Liver,1146.5 cm³', 'Remnant,ext.LLS',
 const tableRows = html => [...html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs)]
     .map(([, row]) => [...row.matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gs)].map(([, cell]) => cell));
 
-test('lung volumes separate nodules from parenchyma without changing values, percentages or tooltip names', t => {
+test('lung volumes separate nodules from parenchyma and recalculate only lesion totals', t => {
     const tables = generator(t);
     const csv = ['Segment,Volume,Percentage', 'R_Lung,2622.9,100',
         'RUL,950.4,36.2', 'solid_nodule,1.2,0.05', 'RML,445.7,17',
@@ -40,16 +40,85 @@ test('lung volumes separate nodules from parenchyma without changing values, per
             assert.match(nodules, /data-full-name="Total\(GGO\+nodules\)"/);
             assert.match(nodules, /class="volume-name-trigger"/);
             assert.deepEqual(tableRows(nodules).map(row => row.map(cell => cell.replace(/<[^>]*>/g, ''))), [
-                ['NODULES'], ['solid nodule', 'Total ⓘ'], ['1.2cm³', '1.8cm³'], ['0.05%', '0.1%'],
-                ['GGO'], ['0.6cm³'], ['0.02%'],
+                ['NODULES'], ['Total ⓘ', 'GGO'], ['1.8cm³', '0.6cm³'], ['0.07%', '0.02%'],
             ]);
-            assert.match(nodules, /class='lung-lesion-name' colspan='2'>GGO/);
+            assert.match(nodules, /class='lung-lesion-name'>GGO/);
+            assert.doesNotMatch(nodules, />solid nodule<\/th>/);
             assert.deepEqual(tableRows(lung).slice(1), [
                 ['RUL', 'RML'], ['950.4cm³', '445.7cm³'], ['36.2%', '17%'],
                 ['S8a'], ['119.4cm³'], ['4.6%'], ['R_Lung'], ['2622.9cm³'], ['100%'],
             ]);
             assert.doesNotMatch(lung, /solid nodule|GGO|volume-name-trigger/);
         }
+    }
+});
+
+test('Nodules Total sums CSV cloud and nodule volumes without counting totals, margins or spicules', t => {
+    const tables = generator(t);
+    const totalValues = html => {
+        const rows = tableRows(html.match(/<table class='lung-table lung-nodule-table'.*?<\/table>/s)[0]);
+        const index = rows.findIndex(row => row.some(cell => cell.includes('>Total ') || cell === 'Total'));
+        const column = rows[index].findIndex(cell => cell.includes('>Total ') || cell === 'Total');
+        return [rows[index + 1][column], rows[index + 2][column]];
+    };
+    for (const [totalName, entries, whole, expected] of [
+        ['Total(GGO+nodules)', ['GGO,4.4,0.2', 'nodule,0.4,0.0'], 'L_Lung,2620.2,100', ['4.8cm³', '0.18%']],
+        ['Total(GGN+solid)', ['ggn,4.4,0.2', 'solid_nodule,0.4,0.0'], 'R_Lung,1000,100', ['4.8cm³', '0.48%']],
+        ['Total', ['T_GGN_1,1.2,0.12', 'GGN2,2.3,0.23', 'NODULES_1,0.4,0.04', 'nodule2,0.5,0.05'], 'L_Lung,1000,100', ['4.4cm³', '0.44%']],
+        ['Total(GGO+solid)', ['GGO,4.4 cm³,0.44%', 'solid,0.4 mL,0.04%'], 'L_Lung,1000 cm3,100%', ['4.8cm³', '0.48%']],
+        ['Total(GGO+nodules)', ['GGO,0,0', 'nodule,0,0'], 'L_Lung,1000,100', ['0.0cm³', '0.00%']],
+        ['Total(GGO+nodules)', ['GGO,0.6,0.02', 'nodule,1.2,0.05'], '', ['1.8cm³', '0.07%']],
+        ['Total(GGN+nodules)', ['GGN,1.2', 'nodule,0.4'], 'L_Lung,1000', ['1.6cm³', '0.16%']],
+        ['Total(GGN+nodules)', ['GGN,1.2', 'nodule,0.4'], '', ['1.6cm³', '—']],
+    ]) {
+        const csv = ['Segment,Volume,Percentage', `${totalName},999,99`, ...entries, whole,
+            'GGO_margin_10,100,10', 'nodule_margin_20,200,20', 'spicule,300,30', 'Accessory,120.7,4.6']
+            .filter(Boolean).join('\n');
+        for (const dark of [false, true]) {
+            tables.setTheme(dark);
+            for (const html of [tables.createLungTable(csv), createModelTable(tables, csv, { case: 'LUNG' }).html]) {
+                assert.deepEqual(totalValues(html), expected, entries.join('; '));
+                assert.match(html, />Accessory<\/th>/);
+                assert.match(html, />120\.7cm³<\/td>/);
+                assert.match(html, />4\.6%<\/td>/);
+            }
+        }
+    }
+});
+
+test('incomplete or invalid CSV components do not produce a partial Nodules Total', t => {
+    const tables = generator(t);
+    for (const entries of [
+        ['GGO,4.4,0.2'], ['GGO,unknown,0.2', 'nodule,0.4,0.0'],
+        ['GGO,4.4,0.2', 'nodule,-1,0.0'], ['GGO,4.4,0.2', 'nodule,1cm3invalid,0.0'],
+    ]) {
+        const html = tables.createLungTable(['Segment,Volume,Percentage', 'Total(GGO+nodules),999,99', ...entries].join('\n'));
+        assert.match(html, />999\.0cm³<\/td>/);
+        assert.match(html, />99%<\/td>/);
+    }
+    const custom = createModelTable(tables, 'Segment,Volume,Percentage\nRegion,100,100\nTotal,100,100', { case: 'CUSTOM' });
+    assert.doesNotMatch(custom.html, /<table[^>]*lung-nodule-table/);
+});
+
+test('Nodules Total appears only with GGO/GGN and is added when the CSV has no total row', t => {
+    const tables = generator(t);
+    for (const cloud of ['GGO', 'GGN']) {
+        const csv = `Segment,Volume,Percentage\nL_Lung,1000,100\nnodule,0.4,0.04\n${cloud},4.4,0.44`;
+        const html = createModelTable(tables, csv, { case: 'LUNG' }).html;
+        assert.ok(html.includes(`data-full-name="Total(${cloud}+nodules)"`));
+        assert.match(html, />4\.8cm³<\/td>/);
+        assert.match(html, />0\.48%<\/td>/);
+        const lesionTable = html.match(/<table class='lung-table lung-nodule-table'.*?<\/table>/s)[0];
+        assert.deepEqual(tableRows(lesionTable).map(row => row.map(cell => cell.replace(/<[^>]*>/g, ''))), [
+            ['NODULES'], ['Total ⓘ', cloud], ['4.8cm³', '4.4cm³'], ['0.48%', '0.44%'],
+        ]);
+    }
+    for (const totalRow of ['', '\nTotal(GGO+nodules),999,99', '\nTotal,999,99']) {
+        const csv = 'Segment,Volume,Percentage\nL_Lung,1000,100\nnodule,0.4,0.04\nGGO_margin_10,20,2\nspicule,2,0.2' + totalRow;
+        const html = createModelTable(tables, csv, { case: 'LUNG' }).html;
+        assert.doesNotMatch(html, />Total(?: |<)|>999\.0cm³<\/td>/);
+        assert.match(html, />nodule<\/th>/);
+        assert.match(html, />0\.4cm³<\/td>/);
     }
 });
 
@@ -61,7 +130,9 @@ test('lung grouping omits empty tables and includes numbered GGO, GGN, spicule a
     assert.equal((lesions.match(/<table\b/g) || []).length, 1);
     assert.match(lesions, /lung-nodule-table/);
     assert.doesNotMatch(lesions, /<table[^>]*lung-parenchyma-table/);
-    assert.equal(tableRows(lesions).flat().filter(cell => cell === '2.0cm³').length, names.length);
+    assert.equal(tableRows(lesions).flat().filter(cell => cell === '2.0cm³').length, names.length - 1);
+    assert.doesNotMatch(lesions, />NODULES 1<\/th>/);
+    assert.match(lesions, />margin 10<\/th>/);
 
     const lung = tables.createLungTable('Segment,Volume\r\nL_Lung,1000\r\nLUL,600\r\nLLL,400');
     assert.equal((lung.match(/<table\b/g) || []).length, 1);

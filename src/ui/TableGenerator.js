@@ -6,6 +6,18 @@ import { createModelTable } from './ModelTable.js';
 import { createGenericCsvTable, escapeTableText, parseTableCsv } from './CsvTable.js';
 import { isGgoMeshName } from '../utils/lungStructures.js';
 
+const isNoduleTotalName = name => /^total\s*(?:$|\([^)]*(?:ggo|ggn|nodules?|solid)[^)]*\)$)/i.test(name.trim());
+const isNoduleVolumeComponent = name => !/^total\b/i.test(name)
+    && !/margin|spicule/i.test(name)
+    && /(?:^|[^a-z0-9])(?:ggo|ggn|nodules?|solid)\d*(?=$|[^a-z0-9])/i.test(name);
+
+// Accept CSV measurements with optional units, without turning missing/invalid data into zero.
+const readLungMeasurement = value => {
+    const match = String(value ?? '').trim().match(/^((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(?:cm³|cm3|ml|%)?$/i);
+    const number = match ? Number(match[1]) : NaN;
+    return Number.isFinite(number) ? number : null;
+};
+
 const KNOWN_HCC_COLUMNS = [
     "Measure",
     "Whole Liver",
@@ -1976,14 +1988,46 @@ export class TableGenerator {
             }
         }
 
+        // Show a lesion total only when CSV cloud and nodule components are both present.
+        const components = [...new Set(segmentOrder)].filter(isNoduleVolumeComponent);
+        const componentVolumes = components.map(name => readLungMeasurement(volumeData[name]));
+        const hasCloud = components.some(isGgoMeshName);
+        const hasNodule = components.some(name => /(?:^|[^a-z0-9])(?:nodules?|solid)\d*(?=$|[^a-z0-9])/i.test(name));
+        if (hasCloud && hasNodule && componentVolumes.every(value => value !== null)) {
+            const totalVolume = componentVolumes.reduce((sum, value) => sum + value, 0);
+            const componentPercents = components.map(name => readLungMeasurement(percentData[name]));
+            const wholeVolume = readLungMeasurement(volumeData[totalLungKey]);
+            const totalPercent = wholeVolume > 0
+                ? (totalVolume / wholeVolume * 100).toFixed(2)
+                : componentPercents.every(value => value !== null)
+                    ? componentPercents.reduce((sum, value) => sum + value, 0).toFixed(2)
+                    : null;
+            const totalNames = segmentOrder.filter(isNoduleTotalName);
+            if (totalNames.length === 0) {
+                const cloudNames = ['GGO', 'GGN'].filter(cloud => components.some(name =>
+                    new RegExp(`(?:^|[^a-z0-9])${cloud}\\d*(?=$|[^a-z0-9])`, 'i').test(name)));
+                const totalName = `Total(${cloudNames.join('+')}+nodules)`;
+                segmentOrder.splice(segmentOrder.findIndex(isNoduleVolumeComponent), 0, totalName);
+                totalNames.push(totalName);
+            }
+            for (const name of totalNames) {
+                volumeData[name] = totalVolume;
+                percentData[name] = totalPercent;
+            }
+        } else if (hasNodule && !hasCloud) {
+            segmentOrder = segmentOrder.filter(name => !isNoduleTotalName(name));
+        }
+
         return this._generateLungTableHTML(volumeData, percentData, segmentOrder, totalLungKey, surgeryType);
     }
 
     // Lung 테이블 HTML 생성
     _generateLungTableHTML(volumeData, percentData, segmentOrder, totalLungKey, surgeryType) {
         // 원래 이름으로 판별하여 Total(GGO+nodules)와 margin도 함께 강조합니다.
+        const hasNoduleComponents = segmentOrder.some(isNoduleVolumeComponent);
         const isLesion = (name) =>
-            isGgoMeshName(name) || /nodules?|margins?/i.test(name);
+            (hasNoduleComponents && isNoduleTotalName(name)) || isNoduleVolumeComponent(name)
+            || isGgoMeshName(name) || /nodules?|margins?/i.test(name);
 
         // 긴 이름 축약 헬퍼 함수
         const abbreviateName = (name) => {
@@ -2108,9 +2152,13 @@ export class TableGenerator {
         </style>
         `;
 
-        // 각 그룹 안에서는 CSV 순서를 유지하며, 부피/백분율을 재계산하지 않습니다.
+        // 각 그룹 안에서는 CSV 순서를 유지합니다. Total 계산은 CSV 처리 단계에서 수행합니다.
         const dataItems = segmentOrder.filter(segment => segment !== totalLungKey);
-        const lesionItems = dataItems.filter(isLesion);
+        const showTotalAndCloud = dataItems.some(isNoduleTotalName)
+            && dataItems.some(name => isNoduleVolumeComponent(name) && isGgoMeshName(name));
+        // Nodule volumes still contribute to Total; hide only their separate display cells.
+        const lesionItems = dataItems.filter(name => isLesion(name)
+            && !(showTotalAndCloud && isNoduleVolumeComponent(name) && !isGgoMeshName(name)));
         const lungItems = dataItems.filter(segment => !isLesion(segment));
 
         const renderRows = (items, nameClass) => {
@@ -2122,10 +2170,10 @@ export class TableGenerator {
                     `<th class='${nameClass}'${span}>${abbreviateName(item)}</th>`
                 ).join('') + '</tr>';
                 rows += '<tr>' + pair.map(item =>
-                    `<td class='value'${span}>${this.formatVolume(volumeData[item] || '')}</td>`
+                    `<td class='value'${span}>${this.formatVolume(volumeData[item] ?? '')}</td>`
                 ).join('') + '</tr>';
                 rows += '<tr>' + pair.map(item =>
-                    `<td class='percent-row'${span}>${this.formatPercent(percentData[item] || '0.00')}</td>`
+                    `<td class='percent-row'${span}>${percentData[item] === null ? '—' : this.formatPercent(percentData[item] || '0.00')}</td>`
                 ).join('') + '</tr>';
             }
             return rows;
